@@ -43,12 +43,7 @@ const SYMS: Sym[] = [
   { s: 'ICICI BANK', n: 'ICICI Bank Ltd', p: 1245 },
   { s: 'WIPRO', n: 'Wipro Ltd', p: 498 }
 ];
-const METRICS: string[] = ['Price', 'Moving Average Crossover', 'RSI', 'MACD', 'Volume', 'Bollinger Band', 'SuperTrend', 'VWAP'];
-const CMPS: string[] = ['crosses above', 'crosses below', 'is greater than', 'is less than', 'rises by %', 'falls by %'];
 const DAYS: string[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-const COMPARE = 'Compare two stocks';
-/** Only offered for Moving Average Crossover conditions. */
-const CONVERGES = 'converges with';
 
 const AUDIT_RAW = [
   { ts: '17 Sep · 10:04:12', sym: 'RELIANCE', signal: 'Price crossed above ₹2,850', decision: 'Executed', qty: '18', tag: 'Risk OK · IP OK', order: 'NSE-8841207', rationale: 'Price printed ₹2,851.40 on the 1-minute close, clearing the ₹2,850 trigger. Volatility-adjusted size came to 18 shares — ₹51,325 notional, ₹4,780 of risk against your ₹5,000 ceiling. Static IP matched the whitelist and the 2FA session was 6 minutes old, so the order was released to the broker immediately.', day: '17 Sep' },
@@ -165,4 +160,4 @@ function feedFor({ sym, qty, trigger, triggerText, orderId }: FeedContext): Feed
 export const FEED_LENGTH = 9
 
 export const AUDIT = AUDIT_RAW as AuditRow[]
-export { SYMS, METRICS, CMPS, DAYS, COMPARE, CONVERGES, STRATS, NOTIFS, feedFor }
+export { SYMS, DAYS, STRATS, NOTIFS, feedFor }

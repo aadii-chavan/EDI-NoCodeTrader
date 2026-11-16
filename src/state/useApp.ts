@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import {
-  AUDIT, CMPS, COMPARE, CONVERGES, DAYS, FEED_LENGTH, METRICS, NOTIFS, STRATS, SYMS, feedFor,
-} from '../data/mock'
+import { AUDIT, DAYS, FEED_LENGTH, NOTIFS, STRATS, SYMS, feedFor } from '../data/mock'
 import { inr, priceOf, rng } from '../lib/format'
 import { clearSession, loadSession, saveSession } from '../lib/session'
 import { makeBacktest } from './backtest'
-import type { AppProps, AppState, Cond, Pill, Screen } from './types'
+import {
+  COMPARATOR_HINT, INDICATORS, TIMEFRAMES, comparatorSpec, conditionsSentence, defaultCondition,
+  indicatorSpec, rightIndicatorsFor, timeframePhrase, triggerLabel, valueKindOf,
+} from './conditions'
+import type { Comparator, Join, Operand, Timeframe } from './conditions'
+import {
+  comparatorOptions, draftIssues, draftOf, fieldText, pickCompare, pickComparator, pickLeft,
+  pickLine, pickRight, pickTimeframe, setNumber, setSymbol,
+} from './condEdit'
+import type { AppProps, AppState, CondDraft, Pill, Screen } from './types'
 
 /** Cadence of the simulated market clock. */
 const TICK_MS = 1400
@@ -27,21 +34,19 @@ function defaultPaused(id: string, s: AppState): boolean {
   return s.allPaused || t.status === 'Paused'
 }
 
-/** The number a condition starts with when the user picks a metric. */
-function defaultValue(metric: string, symbol: string): string {
-  switch (metric) {
-    case 'Price':
-    case 'Bollinger Band':
-    case 'VWAP':
-      return Math.round(priceOf(symbol)).toLocaleString('en-IN')
-    case 'Moving Average Crossover': return '50'
-    case 'RSI': return '30'
-    case 'MACD': return '0'
-    case 'Volume': return '2'
-    case 'SuperTrend': return '3'
-    case COMPARE: return '2'
-    default: return ''
-  }
+/** Left-operand option that turns condition 1 into a two-stock comparison. */
+const COMPARE_LABEL = 'Compare two stocks'
+const FIXED_VALUE = 'Fixed value'
+
+/** One numeric input on a condition card. */
+export type CondField = {
+  key: string
+  label: string
+  text: string
+  error: string
+  prefix: string
+  hint: string
+  onChange: (v: string) => void
 }
 
 /** '+₹4,180' / '−₹382' -> 4180 / -382 */
@@ -71,7 +76,12 @@ const INITIAL: AppState = {
   prefs: { exec: true, reject: true, pause: true },
   disconnect: 'idle', deleteText: '', allPaused: false,
   entryMode: 'condition',
-  conds: [{ metric: 'Price', symbol: 'RELIANCE', symbol2: 'TCS', cmp: 'crosses above', value: '2,850' }],
+  conds: [draftOf({
+    kind: 'rule', symbol: 'RELIANCE', timeframe: '1D',
+    left: { kind: 'indicator', indicator: 'price', params: {} },
+    comparator: 'crosses_above',
+    right: { kind: 'value', value: 2850 },
+  })],
   joins: [],
   suggest: null,
   timeOn: false, tStart: '09:20', tEnd: '15:10',
@@ -132,12 +142,14 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     [set],
   )
 
-  const setCond = useCallback(
-    (i: number, patch: Partial<Cond>) => {
+  /** Applies an edit to condition i; any edit marks an existing backtest stale. */
+  const setDraft = useCallback(
+    (i: number, edit: (d: CondDraft) => CondDraft) => {
       set(s => {
-        const conds = s.conds.map((c, k) => (k === i ? { ...c, ...patch } : c))
+        const conds = s.conds.map((d, k) => (k === i ? edit(d) : d))
         const out: Partial<AppState> = { conds, stale: !!s.bt, suggest: null }
-        if (i === 0 && patch.symbol) out.actionSymbol = patch.symbol
+        const sym = conds[0]?.cond.symbol
+        if (i === 0 && sym && sym !== s.conds[0]?.cond.symbol) out.actionSymbol = sym
         return out
       })
     },
@@ -149,42 +161,102 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
   const ghost = props.ghostDecor !== false
 
   /* ── conditions ── */
-  const conds = S.conds.map((c, i) => {
-    const isCmp = c.metric === COMPARE
-    const metricOpts = i === 0 ? METRICS.concat([COMPARE]) : METRICS.slice()
-    const m = c.metric
-    const cmpOpts = m === 'Moving Average Crossover' ? CMPS.concat([CONVERGES]) : CMPS
-    const pct = c.cmp === 'rises by %' || c.cmp === 'falls by %'
-    let valueLabel = 'Value'
-    let prefix = ''
-    let hint = ''
-    if (pct) { valueLabel = 'Percent move'; hint = '%' }
-    else if (m === 'Price' || m === 'VWAP' || m === 'Bollinger Band') {
-      valueLabel = m === 'Price' ? 'Price level' : 'Level'; prefix = '₹'
-    }
-    else if (m === 'RSI') { valueLabel = 'RSI level'; hint = '0–100' }
-    else if (m === 'Volume') { valueLabel = 'Times average volume'; hint = '×' }
-    else if (m === 'MACD') { valueLabel = 'Signal line value' }
-    else if (m === 'Moving Average Crossover') { valueLabel = 'Slow MA period'; hint = 'bars' }
-    else if (m === 'SuperTrend') { valueLabel = 'ATR multiplier'; hint = '×' }
+  const condIssues = S.conds.map(draftIssues)
+  const condsValid = condIssues.every(x => Object.keys(x).length === 0)
 
-    const key = S.suggest && S.suggest.i === i ? S.suggest : null
-    const q = key ? (key.field === 2 ? c.symbol2 : c.symbol) : ''
-    const needle = String(q).toLowerCase()
-    const matches = key
+  const conds = S.conds.map((d, i) => {
+    const c = d.cond
+    const issues = condIssues[i]
+    const err = (field: string) => issues[field] ?? ''
+    const ref = priceOf(c.symbol)
+    const edit = (fn: (x: CondDraft) => CondDraft) => setDraft(i, fn)
+    const isCmp = c.kind === 'compare'
+
+    const field = (key: string, label: string, prefix = '', hint = ''): CondField => ({
+      key, label, prefix, hint,
+      text: fieldText(d, key),
+      error: err(key),
+      onChange: v => edit(x => setNumber(x, key, v)),
+    })
+
+    /** Param inputs + line picker for one side's indicator operand. */
+    const operandEditor = (side: 'left' | 'right', op: Operand) => {
+      if (op.kind !== 'indicator') return { params: [] as CondField[], line: null }
+      const spec = indicatorSpec(op.indicator)
+      const params = spec.params.map(p => field(`${side}.${p.key}`, p.label))
+      const line = spec.lines
+        ? {
+            value: spec.lines.find(l => l.id === op.line)?.label ?? '',
+            options: spec.lines.map(l => l.label),
+            error: err(`${side}.line`),
+            onChange: (label: string) => {
+              const id = spec.lines?.find(l => l.label === label)?.id
+              if (id) edit(x => pickLine(x, side, id))
+            },
+          }
+        : null
+      return { params, line }
+    }
+
+    const cmpSpecs = comparatorOptions(c)
+    const cmpSpec = cmpSpecs.find(x => x.id === c.comparator) ?? comparatorSpec(c.comparator)
+    const onCmp = (label: string) => {
+      const id = cmpSpecs.find(x => x.label === label)?.id
+      if (id) edit(x => pickComparator(x, id as Comparator, ref))
+    }
+
+    const left = c.kind === 'rule' ? operandEditor('left', c.left) : { params: [], line: null }
+    const right = c.kind === 'rule' ? operandEditor('right', c.right) : { params: [], line: null }
+    const leftOp = c.kind === 'rule' && c.left.kind === 'indicator' ? c.left : null
+    const leftSpec = leftOp ? indicatorSpec(leftOp.indicator) : null
+
+    // Right operand: a fixed value, or an indicator on the same scale as the left one.
+    let rightOpts = [FIXED_VALUE]
+    let rightValue = FIXED_VALUE
+    let valueField: CondField | null = null
+    let multiplier: CondField | null = null
+    if (c.kind === 'rule') {
+      if (!cmpSpec.pct) rightOpts = rightOpts.concat(rightIndicatorsFor(c.left).map(x => x.label))
+      if (c.right.kind === 'indicator') {
+        rightValue = indicatorSpec(c.right.indicator).label
+        if (c.right.multiplier !== undefined) multiplier = field('right.multiplier', 'Multiplier', '', '×')
+      } else if (cmpSpec.pct) {
+        valueField = field('right.value', 'Percent move', '', '%')
+      } else {
+        const kind = valueKindOf(c.left)
+        if (kind === 'price') {
+          valueField = field('right.value', leftOp?.indicator === 'price' ? 'Price level' : 'Level', '₹')
+        } else if (kind === 'percent') {
+          valueField = field('right.value', `${leftSpec?.label ?? ''} level`, '', '0–100')
+        } else if (kind === 'volume') {
+          valueField = field('right.value', 'Volume', '', 'shares')
+        } else {
+          valueField = field('right.value', 'Value')
+        }
+      }
+    }
+
+    const q = S.suggest && S.suggest.i === i ? S.suggest : null
+    const typed = q ? (q.field === 2 && c.kind === 'compare' ? c.symbol2 : c.symbol) : ''
+    const needle = String(typed).toLowerCase()
+    const matches = q
       ? SYMS.filter(
           x => x.s.toLowerCase().indexOf(needle) === 0 || x.n.toLowerCase().indexOf(needle) >= 0,
         )
       : []
-    const field = key ? key.field : 1
+    const suggestField = q ? q.field : 1
 
     return {
       num: i + 1,
-      metric: c.metric, symbol: c.symbol, symbol2: c.symbol2, cmp: c.cmp, value: c.value,
-      metricOpts, cmpOpts, isCompare: isCmp, isSingle: !isCmp, locked,
+      symbol: c.symbol,
+      symbol2: c.kind === 'compare' ? c.symbol2 : '',
+      isCompare: isCmp, isSingle: !isCmp, locked,
       hasJoin: i > 0, removable: i > 0 && !locked,
-      valueLabel, valuePrefix: prefix, valueHint: hint,
-      joinOpts: ['AND', 'OR'].map(j => ({
+      errors: {
+        symbol: err('symbol'), symbol2: err('symbol2'), left: err('left'),
+        comparator: err('comparator'), right: err('right'), timeframe: err('timeframe'),
+      },
+      joinOpts: (['AND', 'OR'] as Join[]).map(j => ({
         label: j,
         on: (S.joins[i - 1] || 'AND') === j,
         pick: () =>
@@ -194,40 +266,77 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
             return { joins, stale: !!s.bt }
           }),
       })),
-      onMetric: (v: string) => {
-        if (v === c.metric) return
-        const saved = { ...c.saved, [c.metric]: c.value }
-        setCond(i, {
-          metric: v,
-          cmp: v === COMPARE ? 'rises by %' : 'crosses above',
-          value: saved[v] ?? defaultValue(v, c.symbol),
-          saved,
-        })
+
+      /* left operand */
+      leftOpts: INDICATORS.map(x => x.label).concat(i === 0 ? [COMPARE_LABEL] : []),
+      leftValue: isCmp ? COMPARE_LABEL : (leftSpec?.label ?? ''),
+      onLeft: (label: string) => {
+        if (label === COMPARE_LABEL) {
+          if (i === 0) edit(x => pickCompare(x, 'TCS'))
+          return
+        }
+        const spec = INDICATORS.find(x => x.label === label)
+        if (spec) edit(x => pickLeft(x, spec.id, ref))
       },
-      onCmp: (v: string) => setCond(i, { cmp: v }),
-      onValue: (v: string) => setCond(i, { value: v }),
+      leftParams: left.params,
+      leftLine: left.line,
+
+      /* comparator */
+      cmpOpts: cmpSpecs.map(x => x.label),
+      cmpValue: cmpSpec.label,
+      onCmp,
+      cmpHint: cmpSpec.event ? COMPARATOR_HINT.event : COMPARATOR_HINT.state,
+      lookback: c.kind === 'rule' && cmpSpec.pct ? field('lookback', 'Over', '', 'bars') : null,
+      tolerance: c.kind === 'rule' && cmpSpec.tolerance ? field('tolerancePct', 'Within', '', '% of price') : null,
+
+      /* right operand */
+      rightOpts,
+      rightValue,
+      onRight: (label: string) => {
+        if (label === FIXED_VALUE) return edit(x => pickRight(x, 'value', ref))
+        const spec = INDICATORS.find(x => x.label === label)
+        if (spec) edit(x => pickRight(x, spec.id, ref))
+      },
+      rightIsValue: valueField !== null,
+      valueField,
+      rightParams: right.params,
+      rightLine: right.line,
+      multiplier,
+
+      /* compare mode */
+      pct: isCmp ? field('pct', 'Percent move', '', '%') : null,
+
+      /* timeframe */
+      tfOpts: TIMEFRAMES.map(t => t.label),
+      tfValue: TIMEFRAMES.find(t => t.id === c.timeframe)?.label ?? '',
+      onTf: (label: string) => {
+        const tf = TIMEFRAMES.find(t => t.label === label)?.id
+        if (tf) edit(x => pickTimeframe(x, tf as Timeframe))
+      },
+
+      /* symbol search */
       onSymbol: (v: string) =>
         set(s => ({
-          conds: s.conds.map((x, k) => (k === i ? { ...x, symbol: v } : x)),
+          conds: s.conds.map((x, k) => (k === i ? setSymbol(x, 1, v) : x)),
           suggest: { i, field: 1 as const },
           stale: !!s.bt,
           actionSymbol: i === 0 ? v : s.actionSymbol,
         })),
       onSymbol2: (v: string) =>
         set(s => ({
-          conds: s.conds.map((x, k) => (k === i ? { ...x, symbol2: v } : x)),
+          conds: s.conds.map((x, k) => (k === i ? setSymbol(x, 2, v) : x)),
           suggest: { i, field: 2 as const },
           stale: !!s.bt,
         })),
       focusSymbol: () => set({ suggest: { i, field: 1 } }),
       focusSymbol2: () => set({ suggest: { i, field: 2 } }),
-      showSuggest: !!key && !locked,
-      noMatch: !!key && matches.length === 0,
+      showSuggest: !!q && !locked,
+      noMatch: !!q && matches.length === 0,
       suggestions: matches.map(x => ({
         sym: x.s,
         name: x.n,
         ltp: x.p.toLocaleString('en-IN'),
-        pick: () => setCond(i, field === 2 ? { symbol2: x.s } : { symbol: x.s }),
+        pick: () => setDraft(i, y => setSymbol(y, suggestField, x.s)),
       })),
       remove: () =>
         set(s => ({
@@ -246,26 +355,9 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
 
     const immediate = S.entryMode === 'immediate'
     if (!immediate) push('When ', false)
-    if (!immediate) S.conds.forEach((c, i) => {
-      if (i > 0) push(' ' + (S.joins[i - 1] || 'AND').toLowerCase() + ' ', false)
-      if (c.metric === COMPARE) {
-        push(c.symbol || '—', true)
-        push(' outperforms ', false)
-        push(c.symbol2 || '—', true)
-        push(' by ', false)
-        push(c.value + '%', true)
-      } else if (c.cmp === CONVERGES) {
-        push(c.symbol || '—', true)
-        push('\u2019s fast moving average ' + CONVERGES + ' its ', false)
-        push(c.value + '-bar average', true)
-      } else {
-        push(c.symbol || '—', true)
-        push(' ', false)
-        push(c.metric === 'Price' ? 'price' : c.metric, true)
-        push(' ' + c.cmp + ' ', false)
-        push((c.metric === 'Price' ? '₹' : '') + c.value, true)
-      }
-    })
+    if (!immediate) {
+      conditionsSentence(S.conds.map(d => d.cond), S.joins).forEach(p => push(p.t, p.pill))
+    }
     if (S.timeOn && !immediate) {
       push(' between ', false)
       push(S.tStart + '–' + S.tEnd, true)
@@ -401,8 +493,9 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       feedCtx: {
         sym: S.actionSymbol || 'RELIANCE',
         qty: 18,
-        trigger: (S.conds[0]?.metric === 'Price' ? '₹' : '') + (S.conds[0]?.value ?? ''),
-        triggerText: 'the entry condition matched on the 1-minute close',
+        trigger: S.conds[0] ? triggerLabel(S.conds[0].cond) : '',
+        triggerText: 'the entry condition matched on '
+          + timeframePhrase(S.conds[0]?.cond.timeframe ?? '1D'),
         orderId: 'NSE-8841207',
       },
     },
@@ -705,10 +798,11 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     canAddCond: S.conds.length < 3 && !locked,
     addCond: () =>
       set(s => ({
-        conds: s.conds.concat([
-          { metric: 'RSI', symbol: s.conds[0].symbol, symbol2: 'TCS', cmp: 'is less than', value: '32' },
-        ]),
-        joins: s.joins.concat(['AND']),
+        conds: s.conds.concat([draftOf({
+          ...defaultCondition(s.conds[0].cond.symbol, 'rsi', priceOf(s.conds[0].cond.symbol)),
+          right: { kind: 'value', value: 32 },
+        })]),
+        joins: s.joins.concat(['AND' as const]),
         stale: !!s.bt,
       })),
     toggleTime: () => touch({ timeOn: !S.timeOn }),
@@ -774,7 +868,13 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       on: S.btRange === v,
       pick: () => set(s => ({ btRange: v, bt: makeBacktest(v, s) })),
     })),
-    runBacktest: () => set(s => ({ bt: makeBacktest(s.btRange, s), stale: false })),
+    // Immediate entry ignores the conditions, so only condition mode needs them valid.
+    canRun: S.entryMode === 'immediate' || condsValid,
+    runBacktest: () =>
+      set(s => {
+        if (s.entryMode !== 'immediate' && !s.conds.map(draftIssues).every(x => !Object.keys(x).length)) return {}
+        return { bt: makeBacktest(s.btRange, s), stale: false }
+      }),
     activate: () =>
       set({
         status: 'live', algoId: 'NCT-4471-XG', stale: false, suggest: null,

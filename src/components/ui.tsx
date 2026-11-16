@@ -218,21 +218,24 @@ export function Sentence({
 
 /** Dark primary CTA. */
 export function PrimaryBtn({
-  onClick, children, style,
+  onClick, children, style, disabled,
 }: {
   onClick: () => void
   children: ReactNode
   style?: CSSProperties
+  disabled?: boolean
 }) {
   return (
     <HoverBtn
       onClick={onClick}
+      disabled={disabled}
       hover={{ background: '#2c2c22' }}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: 12,
         padding: '19px 32px', borderRadius: 999, border: 'none',
         background: C.ink, color: C.inkInv, cursor: 'pointer',
         font: `700 12px/1 ${F.body}`, letterSpacing: '.14em', textTransform: 'uppercase',
+        ...(disabled ? { opacity: 0.4, cursor: 'not-allowed' } : null),
         ...style,
       }}
     >

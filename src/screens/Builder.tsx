@@ -4,7 +4,7 @@ import {
   Eyebrow, Label, LinkBtn, PrimaryBtn, Section, SelectField, Segmented,
   Sentence, StatTile, TextField, Toggle,
 } from '../components/ui'
-import type { App } from '../state/useApp'
+import type { App, CondField } from '../state/useApp'
 
 export function Builder({ app }: { app: App }) {
   const S = app.state
@@ -222,10 +222,10 @@ function Conditions({ app }: { app: App }) {
               {c.isCompare ? (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 16 }}>
                   <div>
-                    <Label>Metric</Label>
+                    <Label>Indicator</Label>
                     <SelectField
-                      value={c.metric} onChange={c.onMetric}
-                      disabled={c.locked} options={c.metricOpts}
+                      value={c.leftValue} onChange={c.onLeft}
+                      disabled={c.locked} options={c.leftOpts}
                     />
                   </div>
                   <div
@@ -252,67 +252,85 @@ function Conditions({ app }: { app: App }) {
                       />
                     </div>
                   </div>
-                  <div>
-                    <Label>Relative move over</Label>
-                    <SelectField value={c.cmp} onChange={c.onCmp} disabled={c.locked} options={c.cmpOpts} />
+                  <FieldError msg={c.errors.symbol || c.errors.symbol2} />
+                  <div
+                    style={{
+                      display: 'grid', gap: 12, alignItems: 'start',
+                      gridTemplateColumns: 'minmax(0,1.25fr) minmax(0,1fr) minmax(0,.8fr)',
+                    }}
+                  >
+                    <div>
+                      <Label>Relative move over</Label>
+                      <SelectField value={c.cmpValue} onChange={c.onCmp} disabled={c.locked} options={c.cmpOpts} />
+                    </div>
+                    {c.pct && <AffixInput f={c.pct} disabled={c.locked} />}
+                    <TimeframeSelect c={c} />
                   </div>
                 </div>
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: '1.25fr 1fr', gap: 16 }}>
-                  <div>
-                    <Label>Metric</Label>
-                    <SelectField
-                      value={c.metric} onChange={c.onMetric}
-                      disabled={c.locked} options={c.metricOpts}
-                    />
-                  </div>
-                  <div style={{ position: 'relative' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  <div style={{ position: 'relative', maxWidth: 360 }}>
                     <Label>Stock symbol</Label>
                     <TextField
                       value={c.symbol} onChange={c.onSymbol} onFocus={c.focusSymbol}
                       disabled={c.locked} placeholder="Search symbol"
                     />
+                    <FieldError msg={c.errors.symbol} />
                   </div>
-                  <div>
-                    <Label>Comparator</Label>
-                    <SelectField value={c.cmp} onChange={c.onCmp} disabled={c.locked} options={c.cmpOpts} />
-                  </div>
-                  <div>
-                    <Label>{c.valueLabel}</Label>
-                    <div
-                      style={{
-                        display: 'flex', alignItems: 'center',
-                        border: '1px solid rgba(20,20,15,.14)', borderRadius: 14,
-                        background: '#fff', overflow: 'hidden',
-                      }}
-                    >
-                      <span
-                        style={{
-                          padding: '13px 0 13px 15px', font: `600 15px/1.2 ${F.mono}`,
-                          color: '#8b877c',
-                        }}
-                      >
-                        {c.valuePrefix}
-                      </span>
-                      <input
-                        value={c.value}
-                        onChange={e => c.onValue(e.target.value)}
-                        disabled={c.locked}
-                        style={{
-                          flex: 1, minWidth: 0, padding: '13px 15px 13px 8px', border: 'none',
-                          outline: 'none', background: 'transparent',
-                          font: `600 15px/1.2 ${F.body}`, color: C.ink,
-                        }}
+                  <div
+                    style={{
+                      display: 'grid', gap: 12, alignItems: 'start',
+                      gridTemplateColumns:
+                        'minmax(0,1.25fr) minmax(0,1fr) minmax(0,1.25fr) minmax(0,.8fr)',
+                    }}
+                  >
+                    <div>
+                      <Label>Indicator</Label>
+                      <SelectField
+                        value={c.leftValue} onChange={c.onLeft}
+                        disabled={c.locked} options={c.leftOpts}
                       />
-                      <span
-                        style={{
-                          padding: '13px 15px 13px 0', font: `500 11px/1.2 ${F.body}`,
-                          color: C.faint,
-                        }}
-                      >
-                        {c.valueHint}
-                      </span>
+                      <FieldError msg={c.errors.left} />
+                      <ParamInputs params={c.leftParams} disabled={c.locked} />
+                      <LineSelect line={c.leftLine} disabled={c.locked} />
                     </div>
+                    <div>
+                      <Label>Comparator</Label>
+                      <SelectField value={c.cmpValue} onChange={c.onCmp} disabled={c.locked} options={c.cmpOpts} />
+                      <Helper>{c.cmpHint}</Helper>
+                      <FieldError msg={c.errors.comparator} />
+                      {c.lookback && (
+                        <div style={{ marginTop: 12 }}>
+                          <AffixInput f={c.lookback} disabled={c.locked} />
+                        </div>
+                      )}
+                      {c.tolerance && (
+                        <div style={{ marginTop: 12 }}>
+                          <AffixInput f={c.tolerance} disabled={c.locked} />
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <Label>Compared with</Label>
+                      <SelectField
+                        value={c.rightValue} onChange={c.onRight}
+                        disabled={c.locked} options={c.rightOpts}
+                      />
+                      <FieldError msg={c.errors.right} />
+                      {c.valueField && (
+                        <div style={{ marginTop: 12 }}>
+                          <AffixInput f={c.valueField} disabled={c.locked} />
+                        </div>
+                      )}
+                      <ParamInputs params={c.rightParams} disabled={c.locked} />
+                      <LineSelect line={c.rightLine} disabled={c.locked} />
+                      {c.multiplier && (
+                        <div style={{ marginTop: 12 }}>
+                          <AffixInput f={c.multiplier} disabled={c.locked} />
+                        </div>
+                      )}
+                    </div>
+                    <TimeframeSelect c={c} />
                   </div>
                 </div>
               )}
@@ -399,6 +417,100 @@ function Conditions({ app }: { app: App }) {
       <TimeWindow app={app} />
       </>)}
     </Section>
+  )
+}
+
+type CondView = App['conds'][number]
+
+/** Inline validation message under a field. */
+function FieldError({ msg }: { msg: string }) {
+  if (!msg) return null
+  return <div style={{ marginTop: 6, font: `500 12px/1.4 ${F.body}`, color: NEG }}>{msg}</div>
+}
+
+function Helper({ children }: { children: React.ReactNode }) {
+  return <div style={{ marginTop: 8, font: `500 12px/1.4 ${F.body}`, color: '#8b877c' }}>{children}</div>
+}
+
+/** Number box with an optional ₹ prefix and a unit hint (%, ×, 0–100, bars). */
+function AffixInput({ f, disabled }: { f: CondField; disabled: boolean }) {
+  return (
+    <div>
+      <Label>{f.label}</Label>
+      <div
+        style={{
+          display: 'flex', alignItems: 'center',
+          border: '1px solid rgba(20,20,15,.14)', borderRadius: 14,
+          background: '#fff', overflow: 'hidden',
+        }}
+      >
+        <span style={{ padding: '13px 0 13px 15px', font: `600 15px/1.2 ${F.mono}`, color: '#8b877c' }}>
+          {f.prefix}
+        </span>
+        <input
+          value={f.text}
+          onChange={e => f.onChange(e.target.value)}
+          disabled={disabled}
+          inputMode="decimal"
+          style={{
+            flex: 1, minWidth: 0, padding: '13px 15px 13px 8px', border: 'none',
+            outline: 'none', background: 'transparent',
+            font: `600 15px/1.2 ${F.body}`, color: C.ink,
+          }}
+        />
+        <span style={{ padding: '13px 15px 13px 0', font: `500 11px/1.2 ${F.body}`, color: C.faint }}>
+          {f.hint}
+        </span>
+      </div>
+      <FieldError msg={f.error} />
+    </div>
+  )
+}
+
+/** An indicator's params (period, fast/slow, std dev …), prefilled with defaults. */
+function ParamInputs({ params, disabled }: { params: CondField[]; disabled: boolean }) {
+  if (params.length === 0) return null
+  return (
+    <>
+      <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 6 }}>
+        {params.map(p => (
+          <div key={p.key} style={{ minWidth: 0 }}>
+            <Label>{p.label}</Label>
+            <TextField
+              value={p.text} onChange={p.onChange} disabled={disabled}
+              style={{ padding: '10px 11px', font: `600 14px/1.2 ${F.mono}` }}
+            />
+          </div>
+        ))}
+      </div>
+      {params.filter(p => p.error).map(p => (
+        <FieldError
+          key={p.key}
+          msg={p.error.startsWith(p.label) ? p.error : `${p.label}: ${p.error}`}
+        />
+      ))}
+    </>
+  )
+}
+
+function LineSelect({ line, disabled }: { line: CondView['leftLine']; disabled: boolean }) {
+  if (!line) return null
+  return (
+    <div style={{ marginTop: 12 }}>
+      <Label>Line</Label>
+      <SelectField value={line.value} onChange={line.onChange} disabled={disabled} options={line.options} />
+      <FieldError msg={line.error} />
+    </div>
+  )
+}
+
+function TimeframeSelect({ c }: { c: CondView }) {
+  return (
+    <div>
+      <Label>Timeframe</Label>
+      <SelectField value={c.tfValue} onChange={c.onTf} disabled={c.locked} options={c.tfOpts} />
+      <FieldError msg={c.errors.timeframe} />
+    </div>
   )
 }
 
@@ -746,13 +858,18 @@ function Actions({ app }: { app: App }) {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
       {app.isDraft && (
-        <PrimaryBtn onClick={app.runBacktest}>
+        <PrimaryBtn onClick={app.runBacktest} disabled={!app.canRun}>
           <svg width="13" height="13" viewBox="0 0 13 13">
             <circle cx="6.5" cy="6.5" r="6" fill="none" stroke={C.lime} strokeWidth="1.4" />
             <circle cx="6.5" cy="6.5" r="2" fill={C.lime} />
           </svg>
           Run Backtest
         </PrimaryBtn>
+      )}
+      {app.isDraft && !app.canRun && (
+        <span style={{ font: `500 12px/1.5 ${F.body}`, color: NEG }}>
+          Fix the highlighted condition fields to run a backtest.
+        </span>
       )}
       {app.canActivate && (
         <HoverBtn

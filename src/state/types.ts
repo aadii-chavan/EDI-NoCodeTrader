@@ -1,18 +1,27 @@
 import type { SentencePart } from '../data/mock'
+import type { CompareCondition, Join, Rule, StrategyCondition } from './conditions'
 
 export type Stage = 'landing' | 'app' | 'signup' | 'login' | 'broker'
 export type Screen = 'strategies' | 'builder' | 'monitor' | 'audit' | 'settings'
 export type Sizing = 'auto' | 'fixed'
 export type Density = 'list' | 'grid'
 
-export type Cond = {
-  metric: string
-  symbol: string
-  symbol2: string
-  cmp: string
-  value: string
-  /** Last value entered for each metric, restored when the user switches back to it. */
-  saved?: Record<string, string>
+/**
+ * One condition card in the builder. `cond` is the engine-ready JSON; the rest
+ * is editor state that never leaves the browser.
+ */
+export type CondDraft = {
+  cond: StrategyCondition
+  /**
+   * Raw text of numeric inputs being edited, keyed by field path ('left.period',
+   * 'right.value', 'lookback', ...). Lets a field be blank or half-typed without
+   * putting a non-number into `cond`.
+   */
+  text: Record<string, string>
+  /** Last rule used per left indicator, restored when the user switches back to it. */
+  saved: Record<string, Rule>
+  /** Last "Compare two stocks" setup, restored when switching back to it. */
+  savedCompare?: CompareCondition
 }
 
 export type AppProps = {
@@ -63,8 +72,8 @@ export type AppState = {
   allPaused: boolean
   /** 'immediate' skips the entry conditions and trades as soon as it is activated. */
   entryMode: 'condition' | 'immediate'
-  conds: Cond[]
-  joins: string[]
+  conds: CondDraft[]
+  joins: Join[]
   suggest: { i: number; field: 1 | 2 } | null
   timeOn: boolean; tStart: string; tEnd: string
   days: Record<string, boolean>
