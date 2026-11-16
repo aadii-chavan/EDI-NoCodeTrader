@@ -761,7 +761,7 @@ function Numbers({ narrow }: { narrow: boolean }) {
 const FEATURES = [
   {
     title: 'Multi-condition logic',
-    body: 'Combine up to three conditions with AND / OR across moving averages, RSI, MACD, volume, Bollinger bands, SuperTrend and VWAP.',
+    body: 'Combine up to three conditions with AND / OR across moving averages, RSI, MACD, volume, Bollinger bands, SuperTrend, VWAP, ATR and Stochastic, each on its own timeframe.',
   },
   {
     title: 'Compare two stocks',

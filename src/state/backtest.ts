@@ -1,4 +1,5 @@
 import { rng, inr } from '../lib/format'
+import { hashConditions } from './conditions'
 import type { AppState, Backtest } from './types'
 
 const MONTHS: Record<string, number> = {
@@ -12,14 +13,17 @@ const MONTHS: Record<string, number> = {
 const PERIOD_END = new Date(2026, 8, 12)
 
 /**
- * Deterministic sample backtest. Seeded from range + risk + condition count so
- * the same inputs always produce the same curve.
+ * Deterministic sample backtest. Seeded from range + risk + a hash of the
+ * conditions' canonical JSON, so the same strategy always produces the same
+ * curve and any change to a condition produces a different one. Still a
+ * simulator: no market data is evaluated.
  */
 export function makeBacktest(range: string, s: AppState): Backtest {
   const months = MONTHS[range] ?? 3
   const risk = s.risk || 5000
   const immediate = s.entryMode === 'immediate'
-  const r = rng(months * 977 + risk + (immediate ? 0 : s.conds.length * 13))
+  const condSeed = immediate ? 0 : hashConditions(s.conds.map(d => d.cond), s.joins)
+  const r = rng(months * 977 + risk + condSeed)
   const n = Math.max(8, Math.round(months * 7 + r() * 5))
   const winRate = 52 + Math.round(r() * 15)
 
