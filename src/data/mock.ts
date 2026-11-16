@@ -1,5 +1,7 @@
 /** Sample market + activity data carried over from the design mockup. */
 
+import type { Join, StrategyCondition } from '../state/conditions'
+
 export type Sym = { s: string; n: string; p: number }
 export type AuditRow = {
   ts: string; sym: string; signal: string
@@ -12,6 +14,9 @@ export type Strat = {
   status: 'Active' | 'Paused' | 'Draft'
   pnl: string; pnlLabel: string; up: boolean
   sentence: SentencePart[]
+  /** Entry conditions in the engine's shape, joined left to right by `joins`. */
+  conditions: StrategyCondition[]
+  joins: Join[]
   /** Monitoring context — what this strategy trades and how its feed reads. */
   sym: string
   qty: number
@@ -68,20 +73,56 @@ const STRATS: Strat[] = [
   { name: 'RELIANCE MA Cross', status: 'Active', pnl: '+₹4,180', pnlLabel: 'P&L today', up: true,
     sym: 'RELIANCE', qty: 18, avgPrice: 2851.4, trigger: '₹2,850',
     triggerText: 'the 20-period average crossed above the 50-period', orderId: 'NSE-8841207',
+    conditions: [{
+      kind: 'rule', symbol: 'RELIANCE', timeframe: '1D',
+      left: { kind: 'indicator', indicator: 'price', params: {} },
+      comparator: 'crosses_above',
+      right: { kind: 'indicator', indicator: 'ema', params: { period: 20 } },
+    }],
+    joins: [],
     sentence: sent(['When ', ['RELIANCE'], ' ', ['price'], ' crosses above its ', ['20-day average'], ', buy up to ', ['₹20,000'], '.']) },
   { name: 'TCS Oversold Bounce', status: 'Active', pnl: '+₹2,614', pnlLabel: 'P&L today', up: true,
     sym: 'TCS', qty: 11, avgPrice: 4109.6, trigger: '32',
     triggerText: '14-period RSI printed 31.6, below the 32 threshold', orderId: 'NSE-8841944',
+    conditions: [{
+      kind: 'rule', symbol: 'TCS', timeframe: '15m',
+      left: { kind: 'indicator', indicator: 'rsi', params: { period: 14 } },
+      comparator: 'is_below',
+      right: { kind: 'value', value: 32 },
+    }],
+    joins: [],
     sentence: sent(['When ', ['TCS'], ' ', ['RSI'], ' falls below ', ['32'], ', buy a volatility-adjusted quantity, risking ', ['₹5,000'], '.']) },
   { name: 'WIPRO Volume Spike', status: 'Paused', pnl: '−₹382', pnlLabel: 'Last known P&L', up: false,
     sym: 'WIPRO', qty: 84, avgPrice: 497.8, trigger: '2× average',
     triggerText: 'traded volume reached 2.4× the 20-bar average while price held above VWAP',
     orderId: 'NSE-8833618',
+    conditions: [
+      {
+        kind: 'rule', symbol: 'WIPRO', timeframe: '1m',
+        left: { kind: 'indicator', indicator: 'volume', params: {} },
+        comparator: 'crosses_above',
+        right: { kind: 'indicator', indicator: 'avg_volume', params: { period: 20 }, multiplier: 2 },
+      },
+      {
+        kind: 'rule', symbol: 'WIPRO', timeframe: '1m',
+        left: { kind: 'indicator', indicator: 'price', params: {} },
+        comparator: 'is_above',
+        right: { kind: 'indicator', indicator: 'vwap', params: {} },
+      },
+    ],
+    joins: ['AND'],
     sentence: sent(['When ', ['WIPRO'], ' ', ['volume'], ' rises above ', ['2× average'], ' and price holds above ', ['VWAP'], ', buy ', ['80 shares'], '.']) },
   { name: 'ICICI Band Reversion', status: 'Draft', pnl: '₹0', pnlLabel: 'Never run', up: true,
     sym: 'ICICI BANK', qty: 31, avgPrice: 1243.15, trigger: 'lower band',
     triggerText: 'price tagged the lower Bollinger band and closed back inside it',
     orderId: 'NSE-8819274',
+    conditions: [{
+      kind: 'rule', symbol: 'ICICI BANK', timeframe: '1D',
+      left: { kind: 'indicator', indicator: 'price', params: {} },
+      comparator: 'crosses_below',
+      right: { kind: 'indicator', indicator: 'bbands', params: { period: 20, stdDev: 2 }, line: 'lower' },
+    }],
+    joins: [],
     sentence: sent(['When ', ['ICICI BANK'], ' touches its ', ['lower Bollinger band'], ', buy up to ', ['₹12,000'], '.']) }
 ];
 
