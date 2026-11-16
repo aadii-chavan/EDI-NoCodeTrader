@@ -53,6 +53,7 @@ const INITIAL: AppState = {
   connLost: null,
   prefs: { exec: true, reject: true, pause: true },
   disconnect: 'idle', deleteText: '', allPaused: false,
+  entryMode: 'condition',
   conds: [{ metric: 'Price', symbol: 'RELIANCE', symbol2: 'TCS', cmp: 'crosses above', value: '2,850' }],
   joins: [],
   suggest: null,
@@ -217,8 +218,9 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     const push = (t: string, isPill: boolean) =>
       parts.push({ t, pill: !!(isPill && pills), text: !(isPill && pills) })
 
-    push('When ', false)
-    S.conds.forEach((c, i) => {
+    const immediate = S.entryMode === 'immediate'
+    if (!immediate) push('When ', false)
+    if (!immediate) S.conds.forEach((c, i) => {
       if (i > 0) push(' ' + (S.joins[i - 1] || 'AND').toLowerCase() + ' ', false)
       if (c.metric === COMPARE) {
         push(c.symbol || '—', true)
@@ -234,17 +236,19 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
         push((c.metric === 'Price' ? '₹' : '') + c.value, true)
       }
     })
-    if (S.timeOn) {
+    if (S.timeOn && !immediate) {
       push(' between ', false)
       push(S.tStart + '–' + S.tEnd, true)
       push(' on ' + DAYS.filter(d => S.days[d]).join(', '), false)
     }
-    push(', ', false)
-    push(S.side === 'BUY' ? 'buy' : 'sell', true)
+    if (!immediate) push(', ', false)
+    const side = S.side === 'BUY' ? 'buy' : 'sell'
+    push(immediate ? side.charAt(0).toUpperCase() + side.slice(1) : side, true)
     push(' ', false)
     push(S.sizing === 'auto' ? 'a volatility-adjusted quantity' : S.qty + ' shares', true)
     push(' of ', false)
     push(S.actionSymbol || '—', true)
+    if (immediate) push(' immediately on activation', false)
     push(', risking no more than ', false)
     push(inr(S.risk), true)
     push(' on the trade', false)
@@ -256,7 +260,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     }
     push('.', false)
     return parts
-  }, [S.conds, S.joins, S.timeOn, S.tStart, S.tEnd, S.days, S.side, S.sizing, S.qty,
+  }, [S.entryMode, S.conds, S.joins, S.timeOn, S.tStart, S.tEnd, S.days, S.side, S.sizing, S.qty,
       S.actionSymbol, S.risk, S.exitOpen, S.tpOn, S.tp, S.slOn, S.sl, pills])
 
   /* ── backtest view ── */
@@ -658,6 +662,15 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     strategyNamePlaceholder: autoBuilderName,
     strategyDisplayName: builderLabel,
     onStrategyName: (v: string) => set(s => ({ names: { ...s.names, [BUILDER_ID]: v } })),
+    isImmediate: S.entryMode === 'immediate',
+    entryModeOpts: ([
+      { k: 'condition', l: 'Wait for a condition' },
+      { k: 'immediate', l: 'Enter immediately on activation' },
+    ] as const).map(o => ({
+      label: o.l,
+      on: S.entryMode === o.k,
+      pick: () => { if (!locked) touch({ entryMode: o.k }) },
+    })),
     conds, condCount: S.conds.length, cmps: CMPS,
     canAddCond: S.conds.length < 3 && !locked,
     addCond: () =>
@@ -742,6 +755,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     btCurve: bt?.curve ?? '', btArea: bt?.area ?? '',
     btLossX: bt?.lossX ?? '0', btLossY: bt?.lossY ?? '0',
     btTrades: bt?.trades ?? [],
+    btOpenedAt: bt?.openedAt ?? null,
 
     /* monitor */
     monEmpty: !monReady, monLive: monReady,

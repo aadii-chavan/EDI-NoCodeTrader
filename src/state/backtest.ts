@@ -8,6 +8,9 @@ const MONTHS: Record<string, number> = {
   '1 year': 12,
 }
 
+/** Last session in the sample data; backtest periods end here. */
+const PERIOD_END = new Date(2026, 8, 12)
+
 /**
  * Deterministic sample backtest. Seeded from range + risk + condition count so
  * the same inputs always produce the same curve.
@@ -15,7 +18,8 @@ const MONTHS: Record<string, number> = {
 export function makeBacktest(range: string, s: AppState): Backtest {
   const months = MONTHS[range] ?? 3
   const risk = s.risk || 5000
-  const r = rng(months * 977 + risk + s.conds.length * 13)
+  const immediate = s.entryMode === 'immediate'
+  const r = rng(months * 977 + risk + (immediate ? 0 : s.conds.length * 13))
   const n = Math.max(8, Math.round(months * 7 + r() * 5))
   const winRate = 52 + Math.round(r() * 15)
 
@@ -59,14 +63,20 @@ export function makeBacktest(range: string, s: AppState): Backtest {
       date: d,
       pre: s.side === 'BUY' ? 'Bought' : 'Sold',
       sym,
-      mid: 'on trigger · closed for',
+      mid: immediate ? 'and closed for' : 'on trigger · closed for',
       pnl: (amt >= 0 ? '+' : '') + inr(amt),
       win: amt >= 0,
       loss: amt < 0,
     }
   })
 
+  const start = new Date(PERIOD_END)
+  start.setMonth(start.getMonth() - months)
+
   return {
+    openedAt: immediate
+      ? start.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+      : null,
     curve,
     area: '0,190 ' + curve + ' 640,190',
     lossX: xy[worstIdx][0].toFixed(1),

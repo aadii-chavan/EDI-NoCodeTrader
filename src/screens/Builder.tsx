@@ -142,9 +142,20 @@ function Conditions({ app }: { app: App }) {
             When this happens
           </h2>
         </div>
-        <div style={{ font: `500 12px/1 ${F.mono}`, color: C.faint }}>{app.condCount}/3</div>
+        {!app.isImmediate && (
+          <div style={{ font: `500 12px/1 ${F.mono}`, color: C.faint }}>{app.condCount}/3</div>
+        )}
       </div>
 
+      <div style={{ marginBottom: 22 }}>
+        <Segmented items={app.entryModeOpts} pad="11px 18px" letterSpacing=".04em" />
+      </div>
+
+      {app.isImmediate ? (
+        <div style={{ font: `500 14px/1.5 ${F.body}`, color: C.soft }}>
+          This strategy buys or sells immediately when activated, with no entry condition.
+        </div>
+      ) : (<>
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         {app.conds.map(c => (
           <div key={c.num} style={{ display: 'flex', flexDirection: 'column' }}>
@@ -386,6 +397,7 @@ function Conditions({ app }: { app: App }) {
       )}
 
       <TimeWindow app={app} />
+      </>)}
     </Section>
   )
 }
@@ -860,6 +872,13 @@ function BacktestResults({ app }: { app: App }) {
           </svg>
         </div>
       </div>
+
+      {app.btOpenedAt && (
+        <div style={{ marginTop: 22, font: `500 13px/1.4 ${F.body}`, color: C.soft }}>
+          Position opened at start of period:{' '}
+          <span style={{ font: `600 13px/1 ${F.mono}`, color: C.ink }}>{app.btOpenedAt}</span>
+        </div>
+      )}
 
       <div style={{ marginTop: 22 }}>
         <Eyebrow style={{ marginBottom: 12 }}>Recent simulated trades</Eyebrow>
