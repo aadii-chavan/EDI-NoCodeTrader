@@ -254,7 +254,7 @@ function Conditions({ app }: { app: App }) {
                   </div>
                   <div>
                     <Label>Relative move over</Label>
-                    <SelectField value={c.cmp} onChange={c.onCmp} disabled={c.locked} options={app.cmps} />
+                    <SelectField value={c.cmp} onChange={c.onCmp} disabled={c.locked} options={c.cmpOpts} />
                   </div>
                 </div>
               ) : (
@@ -275,7 +275,7 @@ function Conditions({ app }: { app: App }) {
                   </div>
                   <div>
                     <Label>Comparator</Label>
-                    <SelectField value={c.cmp} onChange={c.onCmp} disabled={c.locked} options={app.cmps} />
+                    <SelectField value={c.cmp} onChange={c.onCmp} disabled={c.locked} options={c.cmpOpts} />
                   </div>
                   <div>
                     <Label>{c.valueLabel}</Label>

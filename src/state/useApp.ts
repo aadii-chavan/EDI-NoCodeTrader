@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  AUDIT, CMPS, COMPARE, DAYS, FEED_LENGTH, METRICS, NOTIFS, STRATS, SYMS, feedFor,
+  AUDIT, CMPS, COMPARE, CONVERGES, DAYS, FEED_LENGTH, METRICS, NOTIFS, STRATS, SYMS, feedFor,
 } from '../data/mock'
 import { inr, priceOf, rng } from '../lib/format'
 import { clearSession, loadSession, saveSession } from '../lib/session'
@@ -136,6 +136,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     const isCmp = c.metric === COMPARE
     const metricOpts = i === 0 ? METRICS.concat([COMPARE]) : METRICS.slice()
     const m = c.metric
+    const cmpOpts = m === 'Moving Average Crossover' ? CMPS.concat([CONVERGES]) : CMPS
     const pct = c.cmp === 'rises by %' || c.cmp === 'falls by %'
     let valueLabel = 'Value'
     let prefix = ''
@@ -163,7 +164,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     return {
       num: i + 1,
       metric: c.metric, symbol: c.symbol, symbol2: c.symbol2, cmp: c.cmp, value: c.value,
-      metricOpts, isCompare: isCmp, isSingle: !isCmp, locked,
+      metricOpts, cmpOpts, isCompare: isCmp, isSingle: !isCmp, locked,
       hasJoin: i > 0, removable: i > 0 && !locked,
       valueLabel, valuePrefix: prefix, valueHint: hint,
       joinOpts: ['AND', 'OR'].map(j => ({
@@ -228,6 +229,10 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
         push(c.symbol2 || '—', true)
         push(' by ', false)
         push(c.value + '%', true)
+      } else if (c.cmp === CONVERGES) {
+        push(c.symbol || '—', true)
+        push('\u2019s fast moving average ' + CONVERGES + ' its ', false)
+        push(c.value + '-bar average', true)
       } else {
         push(c.symbol || '—', true)
         push(' ', false)
@@ -671,7 +676,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       on: S.entryMode === o.k,
       pick: () => { if (!locked) touch({ entryMode: o.k }) },
     })),
-    conds, condCount: S.conds.length, cmps: CMPS,
+    conds, condCount: S.conds.length,
     canAddCond: S.conds.length < 3 && !locked,
     addCond: () =>
       set(s => ({
