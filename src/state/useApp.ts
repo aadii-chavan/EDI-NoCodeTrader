@@ -27,6 +27,23 @@ function defaultPaused(id: string, s: AppState): boolean {
   return s.allPaused || t.status === 'Paused'
 }
 
+/** The number a condition starts with when the user picks a metric. */
+function defaultValue(metric: string, symbol: string): string {
+  switch (metric) {
+    case 'Price':
+    case 'Bollinger Band':
+    case 'VWAP':
+      return Math.round(priceOf(symbol)).toLocaleString('en-IN')
+    case 'Moving Average Crossover': return '50'
+    case 'RSI': return '30'
+    case 'MACD': return '0'
+    case 'Volume': return '2'
+    case 'SuperTrend': return '3'
+    case COMPARE: return '2'
+    default: return ''
+  }
+}
+
 /** '+₹4,180' / '−₹382' -> 4180 / -382 */
 function parsePnl(text: string, up: boolean): number {
   const n = parseInt(text.replace(/[^0-9]/g, ''), 10) || 0
@@ -177,8 +194,16 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
             return { joins, stale: !!s.bt }
           }),
       })),
-      onMetric: (v: string) =>
-        setCond(i, { metric: v, cmp: v === COMPARE ? 'rises by %' : 'crosses above' }),
+      onMetric: (v: string) => {
+        if (v === c.metric) return
+        const saved = { ...c.saved, [c.metric]: c.value }
+        setCond(i, {
+          metric: v,
+          cmp: v === COMPARE ? 'rises by %' : 'crosses above',
+          value: saved[v] ?? defaultValue(v, c.symbol),
+          saved,
+        })
+      },
       onCmp: (v: string) => setCond(i, { cmp: v }),
       onValue: (v: string) => setCond(i, { value: v }),
       onSymbol: (v: string) =>

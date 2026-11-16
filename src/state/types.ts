@@ -11,6 +11,8 @@ export type Cond = {
   symbol2: string
   cmp: string
   value: string
+  /** Last value entered for each metric, restored when the user switches back to it. */
+  saved?: Record<string, string>
 }
 
 export type AppProps = {
