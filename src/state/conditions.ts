@@ -103,7 +103,8 @@ export type IndicatorSpec = {
   /** Name used in sentences, before the params: "EMA" -> "EMA(20)". */
   short: string
   params: ParamSpec[]
-  lines?: { id: string; label: string }[]
+  /** `phrase` overrides `label` in sentences ('' = just the indicator name). */
+  lines?: { id: string; label: string; phrase?: string }[]
   /** Sentences put the line before the name ("lower Bollinger Band") instead of after. */
   lineFirst?: boolean
   valueKind: ValueKind
@@ -133,7 +134,7 @@ export const INDICATORS: IndicatorSpec[] = [
       { key: 'signal', label: 'Signal', default: 9, min: 2, max: 100, integer: true },
     ],
     lines: [
-      { id: 'macd', label: 'MACD line' },
+      { id: 'macd', label: 'MACD line', phrase: '' },
       { id: 'signal', label: 'signal line' },
       { id: 'histogram', label: 'histogram' },
     ],
@@ -486,4 +487,107 @@ export function hashConditions(conds: StrategyCondition[], joins: Join[] = []): 
     h = Math.imul(h, 0x01000193)
   }
   return (h >>> 0) % 2147483646 + 1
+}
+
+/* ──────────────────────────── sentences ──────────────────────────── */
+
+/** One run of a plain-language sentence; `pill` marks a user-chosen value. */
+export type SentencePart = { t: string; pill: boolean }
+
+function fmtNum(n: number, kind: ValueKind | null): string {
+  if (!Number.isFinite(n)) return '—'
+  const s = n.toLocaleString('en-IN', { maximumFractionDigits: 2 })
+  return kind === 'price' ? '₹' + s : s
+}
+
+/** "EMA(20)", "lower Bollinger Band(20, 2)", "MACD(12, 26, 9) signal line", "price". */
+export function indicatorLabel(op: IndicatorOperand): string {
+  if (!isIndicatorId(op.indicator)) return '—'
+  const spec = indicatorSpec(op.indicator)
+  const args = spec.params.map(p => fmtNum(op.params[p.key], null)).join(', ')
+  const name = args ? `${spec.short}(${args})` : spec.short
+  const line = spec.lines?.find(l => l.id === op.line)
+  const lineText = line ? (line.phrase ?? line.label) : ''
+  if (!lineText) return name
+  return spec.lineFirst ? `${lineText} ${name}` : `${name} ${lineText}`
+}
+
+export function timeframePhrase(tf: Timeframe): string {
+  return TIMEFRAMES.find(t => t.id === tf)?.phrase ?? tf
+}
+
+/**
+ * Sentence parts for one condition, without the timeframe. `withSymbol` is
+ * false when the previous condition already named the same stock.
+ */
+export function conditionParts(c: StrategyCondition, withSymbol = true): SentencePart[] {
+  const parts: SentencePart[] = []
+  const text = (t: string) => parts.push({ t, pill: false })
+  const pill = (t: string) => parts.push({ t, pill: true })
+  const sym = c.symbol.trim() || '—'
+
+  if (c.kind === 'compare') {
+    pill(sym)
+    text(c.comparator === 'falls_by_pct' ? ' underperforms ' : ' outperforms ')
+    pill(c.symbol2.trim() || '—')
+    text(' by ')
+    pill(fmtNum(c.pct, null) + '%')
+    return parts
+  }
+
+  if (withSymbol) {
+    pill(sym)
+    text(' ')
+  }
+  pill(c.left.kind === 'indicator' ? indicatorLabel(c.left) : fmtNum(c.left.value, null))
+
+  const cmp = COMPARATORS.find(x => x.id === c.comparator)
+  if (!cmp) {
+    text(' …')
+    return parts
+  }
+  if (cmp.pct) {
+    text(` ${c.comparator === 'rises_by_pct' ? 'rises' : 'falls'} by `)
+    pill((c.right.kind === 'value' ? fmtNum(c.right.value, null) : '—') + '%')
+    const n = c.lookback ?? DEFAULT_LOOKBACK
+    text(` over ${n === 1 ? '1 bar' : `${fmtNum(n, null)} bars`}`)
+    return parts
+  }
+
+  text(` ${cmp.label} `)
+  if (c.right.kind === 'value') {
+    pill(fmtNum(c.right.value, valueKindOf(c.left)))
+  } else {
+    if (c.right.multiplier !== undefined && c.right.multiplier !== 1) {
+      pill(fmtNum(c.right.multiplier, null) + '×')
+      text(' ')
+    }
+    text('its ')
+    pill(indicatorLabel(c.right))
+  }
+  if (cmp.tolerance) {
+    text(' (within ')
+    pill(fmtNum(c.tolerancePct ?? DEFAULT_TOLERANCE_PCT, null) + '%')
+    text(')')
+  }
+  return parts
+}
+
+/**
+ * The entry clause for a list of conditions: "RELIANCE price crosses above its
+ * EMA(20) on the daily chart". A timeframe shared by every condition is said
+ * once at the end; otherwise each condition names its own.
+ */
+export function conditionsSentence(conds: StrategyCondition[], joins: Join[]): SentencePart[] {
+  const parts: SentencePart[] = []
+  const shared = conds.every(c => c.timeframe === conds[0]?.timeframe)
+  conds.forEach((c, i) => {
+    if (i > 0) parts.push({ t: ` ${(joins[i - 1] ?? 'AND').toLowerCase()} `, pill: false })
+    const prev = conds[i - 1]
+    const sameSym = !!prev && c.kind === 'rule' && prev.symbol.trim() === c.symbol.trim()
+    parts.push(...conditionParts(c, !sameSym))
+    if (!shared) parts.push({ t: ` on ${timeframePhrase(c.timeframe)}`, pill: false })
+  })
+  if (shared && conds.length) parts.push({ t: ` on ${timeframePhrase(conds[0].timeframe)}`, pill: false })
+  return parts
 }

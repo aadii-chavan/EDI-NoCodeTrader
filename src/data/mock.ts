@@ -1,5 +1,6 @@
 /** Sample market + activity data carried over from the design mockup. */
 
+import { conditionsSentence } from '../state/conditions'
 import type { Join, StrategyCondition } from '../state/conditions'
 
 export type Sym = { s: string; n: string; p: number }
@@ -69,7 +70,9 @@ function sent(arr: (string | [string])[]): SentencePart[] {
   return arr.map(x => (Array.isArray(x) ? { t: x[0], pill: true } : { t: x, pill: false }))
 }
 
-const STRATS: Strat[] = [
+type StratSource = Omit<Strat, 'sentence'> & { action: (string | [string])[] }
+
+const STRAT_SOURCES: StratSource[] = [
   { name: 'RELIANCE MA Cross', status: 'Active', pnl: '+₹4,180', pnlLabel: 'P&L today', up: true,
     sym: 'RELIANCE', qty: 18, avgPrice: 2851.4, trigger: '₹2,850',
     triggerText: 'the 20-period average crossed above the 50-period', orderId: 'NSE-8841207',
@@ -80,7 +83,7 @@ const STRATS: Strat[] = [
       right: { kind: 'indicator', indicator: 'ema', params: { period: 20 } },
     }],
     joins: [],
-    sentence: sent(['When ', ['RELIANCE'], ' ', ['price'], ' crosses above its ', ['20-day average'], ', buy up to ', ['₹20,000'], '.']) },
+    action: [', buy up to ', ['₹20,000'], '.'] },
   { name: 'TCS Oversold Bounce', status: 'Active', pnl: '+₹2,614', pnlLabel: 'P&L today', up: true,
     sym: 'TCS', qty: 11, avgPrice: 4109.6, trigger: '32',
     triggerText: '14-period RSI printed 31.6, below the 32 threshold', orderId: 'NSE-8841944',
@@ -91,7 +94,7 @@ const STRATS: Strat[] = [
       right: { kind: 'value', value: 32 },
     }],
     joins: [],
-    sentence: sent(['When ', ['TCS'], ' ', ['RSI'], ' falls below ', ['32'], ', buy a volatility-adjusted quantity, risking ', ['₹5,000'], '.']) },
+    action: [', buy a volatility-adjusted quantity, risking ', ['₹5,000'], '.'] },
   { name: 'WIPRO Volume Spike', status: 'Paused', pnl: '−₹382', pnlLabel: 'Last known P&L', up: false,
     sym: 'WIPRO', qty: 84, avgPrice: 497.8, trigger: '2× average',
     triggerText: 'traded volume reached 2.4× the 20-bar average while price held above VWAP',
@@ -111,7 +114,7 @@ const STRATS: Strat[] = [
       },
     ],
     joins: ['AND'],
-    sentence: sent(['When ', ['WIPRO'], ' ', ['volume'], ' rises above ', ['2× average'], ' and price holds above ', ['VWAP'], ', buy ', ['80 shares'], '.']) },
+    action: [', buy ', ['80 shares'], '.'] },
   { name: 'ICICI Band Reversion', status: 'Draft', pnl: '₹0', pnlLabel: 'Never run', up: true,
     sym: 'ICICI BANK', qty: 31, avgPrice: 1243.15, trigger: 'lower band',
     triggerText: 'price tagged the lower Bollinger band and closed back inside it',
@@ -123,8 +126,14 @@ const STRATS: Strat[] = [
       right: { kind: 'indicator', indicator: 'bbands', params: { period: 20, stdDev: 2 }, line: 'lower' },
     }],
     joins: [],
-    sentence: sent(['When ', ['ICICI BANK'], ' touches its ', ['lower Bollinger band'], ', buy up to ', ['₹12,000'], '.']) }
+    action: [', buy up to ', ['₹12,000'], '.'] }
 ];
+
+/** Sentences are generated from each strategy's conditions, plus its action. */
+const STRATS: Strat[] = STRAT_SOURCES.map(({ action, ...t }) => ({
+  ...t,
+  sentence: [{ t: 'When ', pill: false }, ...conditionsSentence(t.conditions, t.joins), ...sent(action)],
+}))
 
 const NOTIFS: Notif[] = [
   { time: '14:58', tag: 'Session', title: 'Broker session will expire in 15 minutes', body: 'Daily session termination is mandatory. Re-authenticate with Zerodha to keep live monitoring running past 15:15.', unread: true, action: 'Re-authenticate' },
