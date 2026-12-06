@@ -3,6 +3,7 @@ import type { CompareCondition, Join, Rule, StrategyCondition } from './conditio
 
 export type Stage = 'landing' | 'app' | 'signup' | 'login' | 'broker'
 export type Screen = 'strategies' | 'builder' | 'monitor' | 'audit' | 'settings'
+export type BrokerStep = 'select' | 'oauth' | 'done'
 export type Sizing = 'auto' | 'fixed'
 export type Density = 'list' | 'grid'
 
@@ -56,8 +57,23 @@ export type Backtest = {
 
 export type AppState = {
   screen: Screen
-  stage: Stage | null
-  brokerStep: 'select' | 'oauth' | 'done'
+  stage: Stage
+  brokerStep: BrokerStep
+  /** Demo sign-in: true once the visitor has signed up or logged in (or a session was restored). */
+  signedIn: boolean
+  /** Whether a broker has been connected. New sign-ups must connect one before the app opens. */
+  brokerLinked: boolean
+  /** Where Settings' back link returns to. */
+  backTo: Screen
+  /** Inline message under the sign-up / log-in / broker form. */
+  authError: string
+  forgotNote: boolean
+  menuOpen: boolean
+  profileEditing: boolean
+  profileDraft: { name: string; email: string }
+  pwOpen: boolean
+  pwCur: string; pwNew: string; pwNew2: string
+  pwMsg: { ok: boolean; text: string } | null
   brokerPick: string | null
   brokerName: string
   oClient: string; oPw: string; oTotp: string

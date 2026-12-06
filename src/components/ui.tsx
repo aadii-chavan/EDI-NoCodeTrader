@@ -60,24 +60,35 @@ const fieldBase: CSSProperties = {
   color: C.ink,
 }
 
+/** Locked fields (a live strategy) read as read-only rather than editable. */
+const disabledField: CSSProperties = {
+  background: 'rgba(20,20,15,.03)', color: '#6f6c63', cursor: 'not-allowed',
+}
+
 export function TextField({
-  value, onChange, onFocus, disabled, placeholder, style,
+  value, onChange, onFocus, onBlur, disabled, placeholder, style, type = 'text', ariaLabel,
 }: {
   value: string
   onChange: (v: string) => void
   onFocus?: () => void
+  onBlur?: () => void
   disabled?: boolean
   placeholder?: string
   style?: CSSProperties
+  type?: string
+  ariaLabel?: string
 }) {
   return (
     <input
+      type={type}
+      aria-label={ariaLabel}
       value={value}
       onChange={e => onChange(e.target.value)}
       onFocus={onFocus}
+      onBlur={onBlur}
       disabled={disabled}
       placeholder={placeholder}
-      style={{ ...fieldBase, ...style }}
+      style={{ ...fieldBase, ...(disabled ? disabledField : null), ...style }}
     />
   )
 }
@@ -95,7 +106,10 @@ export function SelectField({
       value={value}
       onChange={e => onChange(e.target.value)}
       disabled={disabled}
-      style={{ ...fieldBase, appearance: 'none', cursor: 'pointer', backgroundImage: 'none' }}
+      style={{
+        ...fieldBase, appearance: 'none', cursor: 'pointer', backgroundImage: 'none',
+        ...(disabled ? disabledField : null),
+      }}
     >
       {options.map(o => (
         <option key={o} value={o}>
@@ -109,8 +123,10 @@ export function SelectField({
 /** Segmented pill group — the mockup's recurring on/off button row. */
 export function Segmented({
   items, pad = '11px 26px', radius = 11, wrapRadius = 14, gap = 4, letterSpacing = '.13em', upper,
+  disabled,
 }: {
   items: { label: string; on: boolean; pick: () => void }[]
+  disabled?: boolean
   pad?: string
   radius?: number
   wrapRadius?: number
@@ -122,7 +138,8 @@ export function Segmented({
     <div
       style={{
         display: 'flex', gap, padding: 4, borderRadius: wrapRadius,
-        background: C.hover, width: 'max-content',
+        background: C.hover, width: 'max-content', maxWidth: '100%', flexWrap: 'wrap',
+        opacity: disabled ? 0.55 : 1,
       }}
     >
       {items.map(s => (
@@ -130,8 +147,10 @@ export function Segmented({
           key={s.label}
           type="button"
           onClick={s.pick}
+          disabled={disabled}
+          aria-pressed={s.on}
           style={{
-            border: 'none', cursor: 'pointer', padding: pad, borderRadius: radius,
+            border: 'none', cursor: disabled ? 'not-allowed' : 'pointer', padding: pad, borderRadius: radius,
             background: s.on ? C.ink : 'transparent',
             color: s.on ? C.inkInv : '#8b877c',
             font: `${s.on ? 700 : 600} 11px/1 ${F.body}`,
@@ -147,16 +166,25 @@ export function Segmented({
 }
 
 /** Pill-shaped toggle switch. */
-export function Toggle({ on, onClick, size = 'lg' }: { on: boolean; onClick: () => void; size?: 'lg' | 'sm' }) {
+export function Toggle({
+  on, onClick, size = 'lg', disabled, label,
+}: {
+  on: boolean; onClick: () => void; size?: 'lg' | 'sm'; disabled?: boolean; label?: string
+}) {
   const w = size === 'lg' ? 52 : 44
   const h = size === 'lg' ? 30 : 26
   const k = size === 'lg' ? 24 : 20
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
       onClick={onClick}
+      disabled={disabled}
       style={{
-        flex: 'none', width: w, height: h, borderRadius: 999, cursor: 'pointer',
+        flex: 'none', width: w, height: h, borderRadius: 999,
+        cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1,
         border: on ? 'none' : '1px solid rgba(20,20,15,.12)',
         background: on ? C.ink : 'rgba(20,20,15,.06)',
         display: 'flex', alignItems: 'center',
@@ -307,5 +335,34 @@ export function StatTile({
         {label}
       </div>
     </div>
+  )
+}
+
+/** "← Back to …" link shown at the top of a page. */
+export function BackLink({
+  onClick, children, style,
+}: {
+  onClick: () => void; children: ReactNode; style?: CSSProperties
+}) {
+  return (
+    <HoverBtn
+      onClick={onClick}
+      hover={{ color: C.ink, background: C.hover }}
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: 8, alignSelf: 'flex-start',
+        border: 'none', background: 'transparent', cursor: 'pointer',
+        padding: '8px 12px 8px 8px', margin: '0 0 0 -8px', borderRadius: 999,
+        font: `700 10.5px/1 ${F.body}`, letterSpacing: '.12em', textTransform: 'uppercase',
+        color: C.muted, ...style,
+      }}
+    >
+      <svg width="12" height="10" viewBox="0 0 12 10" aria-hidden>
+        <path
+          d="M5 1L1 5l4 4M1 5h10" fill="none" stroke="currentColor"
+          strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
+        />
+      </svg>
+      {children}
+    </HoverBtn>
   )
 }

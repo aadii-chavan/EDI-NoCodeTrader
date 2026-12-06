@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { C, F, shadowSm } from '../lib/theme'
 import { HoverBtn } from '../components/Hoverable'
-import { Eyebrow, Toggle } from '../components/ui'
+import { BackLink, Eyebrow, Label, Toggle } from '../components/ui'
 import type { App } from '../state/useApp'
 
 const panel: CSSProperties = {
@@ -10,6 +10,28 @@ const panel: CSSProperties = {
   borderRadius: 24,
   padding: 28,
   boxShadow: shadowSm,
+}
+
+const field: CSSProperties = {
+  width: '100%',
+  padding: '13px 15px',
+  border: '1px solid rgba(20,20,15,.14)',
+  borderRadius: 14,
+  background: '#fff',
+  font: `500 14px/1.2 ${F.body}`,
+  color: C.ink,
+}
+
+const darkBtn: CSSProperties = {
+  padding: '13px 22px',
+  borderRadius: 999,
+  border: 'none',
+  background: C.ink,
+  color: C.inkInv,
+  cursor: 'pointer',
+  font: `700 10px/1 ${F.body}`,
+  letterSpacing: '.13em',
+  textTransform: 'uppercase',
 }
 
 const ghostBtn: CSSProperties = {
@@ -25,19 +47,32 @@ const ghostBtn: CSSProperties = {
 }
 
 export function Settings({ app }: { app: App }) {
-  const S = app.state
   return (
     <div
       style={{
         maxWidth: 860, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 22,
       }}
     >
+      <BackLink onClick={app.goBack} style={{ marginBottom: -8 }}>Back to {app.backLabel}</BackLink>
       <h1 style={{ margin: '0 0 4px', font: `700 62px/.96 ${F.display}`, letterSpacing: '-.045em' }}>
         Account
         <br />
         &amp; Settings
       </h1>
 
+      <ProfilePanel app={app} />
+
+      <BrokerConnection app={app} />
+      <SecurityPanel app={app} />
+      <NotificationPrefs app={app} />
+      <DangerZone app={app} />
+    </div>
+  )
+}
+
+function ProfilePanel({ app }: { app: App }) {
+  const S = app.state
+  return (
       <section style={panel}>
         <Eyebrow style={{ marginBottom: 20 }}>Profile</Eyebrow>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 20 }}>
@@ -58,21 +93,86 @@ export function Settings({ app }: { app: App }) {
               {S.profileEmail}
             </div>
           </div>
-          <HoverBtn
-            onClick={() => {}}
-            hover={{ background: C.hover }}
-            style={{ ...ghostBtn, padding: '14px 24px' }}
-          >
-            Edit profile
-          </HoverBtn>
+          {!app.profileEditing && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              <HoverBtn
+                onClick={app.startEditProfile}
+                hover={{ background: C.hover }}
+                style={{ ...ghostBtn, padding: '14px 24px' }}
+              >
+                Edit profile
+              </HoverBtn>
+              <HoverBtn
+                onClick={app.logout}
+                hover={{ background: C.hover }}
+                style={{ ...darkBtn, padding: '14px 24px' }}
+              >
+                Log out
+              </HoverBtn>
+            </div>
+          )}
         </div>
-      </section>
 
-      <BrokerConnection app={app} />
-      <SecurityPanel />
-      <NotificationPrefs app={app} />
-      <DangerZone app={app} />
-    </div>
+        {app.profileEditing && (
+          <form
+            noValidate
+            onSubmit={e => {
+              e.preventDefault()
+              app.saveProfile()
+            }}
+            style={{
+              marginTop: 22, paddingTop: 22, borderTop: `1px solid ${C.line2}`,
+              animation: 'fadein .2s ease',
+            }}
+          >
+            <div
+              style={{
+                display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 14,
+              }}
+            >
+              <div>
+                <Label>Full name</Label>
+                <input
+                  autoComplete="name"
+                  value={app.profileDraft.name}
+                  onChange={e => app.onProfileDraft('name', e.target.value)}
+                  style={field}
+                />
+              </div>
+              <div>
+                <Label>Email</Label>
+                <input
+                  type="email"
+                  autoComplete="email"
+                  value={app.profileDraft.email}
+                  onChange={e => app.onProfileDraft('email', e.target.value)}
+                  style={field}
+                />
+              </div>
+            </div>
+            {app.profileError && (
+              <div role="alert" style={{ marginTop: 10, font: `600 12px/1.5 ${F.body}`, color: '#8d3120' }}>
+                {app.profileError}
+              </div>
+            )}
+            <div style={{ marginTop: 16, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              <button
+                type="submit"
+                disabled={!!app.profileError}
+                style={{
+                  ...darkBtn,
+                  ...(app.profileError ? { opacity: 0.4, cursor: 'not-allowed' } : null),
+                }}
+              >
+                Save changes
+              </button>
+              <button type="button" onClick={app.cancelEditProfile} style={ghostBtn}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
   )
 }
 
@@ -236,21 +336,70 @@ function LockIcon({ stroke = C.muted }: { stroke?: string }) {
   )
 }
 
-function SecurityPanel() {
+function SecurityPanel({ app }: { app: App }) {
+  const S = app.state
+  const pwInput = (label: string, key: 'pwCur' | 'pwNew' | 'pwNew2', auto: string) => (
+    <div>
+      <Label>{label}</Label>
+      <input
+        type="password"
+        autoComplete={auto}
+        value={S[key]}
+        onChange={e => app.set({ [key]: e.target.value, pwMsg: null })}
+        style={field}
+      />
+    </div>
+  )
   return (
     <section style={panel}>
       <Eyebrow style={{ marginBottom: 20 }}>Security</Eyebrow>
-      <Row style={{ paddingBottom: 20, borderBottom: `1px solid ${C.line2}` }}>
-        <div>
-          <div style={{ font: `600 14px/1.3 ${F.body}` }}>Password</div>
-          <div style={{ marginTop: 5, font: `500 12px/1.5 ${F.body}`, color: '#8b877c' }}>
-            Last changed 4 months ago.
+      <div style={{ paddingBottom: 20, borderBottom: `1px solid ${C.line2}` }}>
+        <Row>
+          <div>
+            <div style={{ font: `600 14px/1.3 ${F.body}` }}>Password</div>
+            <div style={{ marginTop: 5, font: `500 12px/1.5 ${F.body}`, color: '#8b877c' }}>
+              Use at least 6 characters; 11+ with a number and a symbol is strong.
+            </div>
           </div>
-        </div>
-        <HoverBtn onClick={() => {}} hover={{ background: C.hover }} style={ghostBtn}>
-          Change password
-        </HoverBtn>
-      </Row>
+          <HoverBtn onClick={app.togglePwForm} hover={{ background: C.hover }} style={ghostBtn}>
+            {app.pwOpen ? 'Cancel' : 'Change password'}
+          </HoverBtn>
+        </Row>
+        {app.pwOpen && (
+          <form
+            noValidate
+            onSubmit={e => {
+              e.preventDefault()
+              app.savePassword()
+            }}
+            style={{ marginTop: 18, animation: 'fadein .2s ease' }}
+          >
+            <div
+              style={{
+                display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 14,
+              }}
+            >
+              {pwInput('Current password', 'pwCur', 'current-password')}
+              {pwInput('New password', 'pwNew', 'new-password')}
+              {pwInput('Confirm new password', 'pwNew2', 'new-password')}
+            </div>
+            <button type="submit" style={{ ...darkBtn, marginTop: 16 }}>
+              Update password
+            </button>
+          </form>
+        )}
+        {app.pwMsg && (
+          <div
+            role={app.pwMsg.ok ? 'status' : 'alert'}
+            style={{
+              marginTop: 12, font: `600 12px/1.5 ${F.body}`,
+              color: app.pwMsg.ok ? C.greenInk : '#8d3120',
+            }}
+          >
+            {app.pwMsg.text}
+          </div>
+        )}
+      </div>
       <Row style={{ paddingTop: 20 }}>
         <div style={{ maxWidth: 470 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

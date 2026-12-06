@@ -1,11 +1,13 @@
 import { useState } from 'react'
-import type { CSSProperties, MouseEvent, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode, SyntheticEvent } from 'react'
 
 type Props = {
   style: CSSProperties
   hover?: CSSProperties
-  onClick?: (e: MouseEvent) => void
+  onClick?: (e: SyntheticEvent) => void
   title?: string
+  ariaLabel?: string
+  ariaExpanded?: boolean
   disabled?: boolean
   children?: ReactNode
 }
@@ -39,13 +41,15 @@ function mergeHover(base: CSSProperties, patch: CSSProperties): CSSProperties {
   return { ...expanded, ...patch }
 }
 
-export function HoverBtn({ style, hover, onClick, title, disabled, children }: Props) {
+export function HoverBtn({ style, hover, onClick, title, ariaLabel, ariaExpanded, disabled, children }: Props) {
   const [on, setOn] = useState(false)
   const active = on && hover && !disabled
   return (
     <button
       type="button"
       title={title}
+      aria-label={ariaLabel}
+      aria-expanded={ariaExpanded}
       disabled={disabled}
       onClick={onClick}
       onMouseEnter={() => setOn(true)}
@@ -58,11 +62,29 @@ export function HoverBtn({ style, hover, onClick, title, disabled, children }: P
   )
 }
 
-export function HoverDiv({ style, hover, onClick, children }: Props) {
+/**
+ * A clickable card. When it has an onClick it is also focusable and opens on
+ * Enter / Space, like a button, so keyboard users can reach it.
+ */
+export function HoverDiv({ style, hover, onClick, ariaLabel, children }: Props) {
   const [on, setOn] = useState(false)
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // Ignore keys typed into a control inside the card (e.g. the rename field).
+    if (e.target !== e.currentTarget) return
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      onClick?.(e)
+    }
+  }
   return (
     <div
       onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      aria-label={ariaLabel}
+      onKeyDown={onClick ? onKeyDown : undefined}
+      onFocus={() => setOn(true)}
+      onBlur={() => setOn(false)}
       onMouseEnter={() => setOn(true)}
       onMouseLeave={() => setOn(false)}
       style={on && hover ? mergeHover(style, hover) : style}

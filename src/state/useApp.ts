@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AUDIT, DAYS, FEED_LENGTH, NOTIFS, STRATS, SYMS, feedFor } from '../data/mock'
 import { inr, priceOf, rng } from '../lib/format'
-import { clearSession, loadSession, saveSession } from '../lib/session'
+import { clearSession, loadSession, nameFromEmail, saveSession } from '../lib/session'
 import { makeBacktest } from './backtest'
 import {
   COMPARATOR_HINT, INDICATORS, TIMEFRAMES, comparatorSpec, conditionsSentence, defaultCondition,
@@ -12,7 +12,12 @@ import {
   comparatorOptions, draftIssues, draftOf, fieldText, pickCompare, pickComparator, pickLeft,
   pickLine, pickRight, pickTimeframe, setNumber, setSymbol,
 } from './condEdit'
+import { SCREEN_LABEL, guardRoute, hashToRoute, routeToHash, titleFor } from './route'
+import type { Route } from './route'
 import type { AppProps, AppState, CondDraft, Pill, Screen } from './types'
+
+/** Good enough for a demo form: something@something.something */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /** Cadence of the simulated market clock. */
 const TICK_MS = 1400
@@ -65,8 +70,12 @@ export const DEFAULT_PROPS: AppProps = {
 
 const INITIAL: AppState = {
   screen: 'strategies',
-  stage: null,
+  stage: 'landing',
   brokerStep: 'select', brokerPick: null, brokerName: 'Zerodha',
+  signedIn: false, brokerLinked: false, backTo: 'strategies',
+  authError: '', forgotNote: false, menuOpen: false,
+  profileEditing: false, profileDraft: { name: '', email: '' },
+  pwOpen: false, pwCur: '', pwNew: '', pwNew2: '', pwMsg: null,
   oClient: '', oPw: '', oTotp: '',
   suName: '', suEmail: '', suPw: '', suPw2: '',
   liEmail: '', liPw: '',
@@ -99,12 +108,51 @@ const INITIAL: AppState = {
 
 type Patch = Partial<AppState> | ((s: AppState) => Partial<AppState>)
 
+const routeOf = (s: AppState): Route => ({ stage: s.stage, screen: s.screen, brokerStep: s.brokerStep })
+const accessOf = (s: AppState) => ({
+  signedIn: s.signedIn, brokerLinked: s.brokerLinked, brokerPick: s.brokerPick,
+})
+
+/** Transient UI that should not survive a change of page. */
+const CLOSE_OVERLAYS: Partial<AppState> = {
+  notifOpen: false, menuOpen: false, openRow: null, suggest: null, authError: '', forgotNote: false,
+}
+
+/**
+ * First render: a URL hash (deep link, refresh, back/forward into the app)
+ * wins; then an explicit `?stage=` (a debug override, applied unguarded); then
+ * the saved session decides between the landing page and the app.
+ */
+function initialState(propsIn: Partial<AppProps>): AppState {
+  const session = loadSession()
+  const s: AppState = {
+    ...INITIAL,
+    signedIn: !!session || propsIn.startStage === 'app' || propsIn.startStage === 'broker',
+    brokerLinked: session ? session.broker !== null : propsIn.startStage !== 'broker',
+    profileName: session?.name || INITIAL.profileName,
+    profileEmail: session?.email || INITIAL.profileEmail,
+    brokerName: session?.broker || INITIAL.brokerName,
+  }
+  const fromHash = typeof window === 'undefined' ? null : hashToRoute(window.location.hash)
+  if (fromHash) return { ...s, ...guardRoute({ ...routeOf(s), ...fromHash }, accessOf(s)) }
+  if (propsIn.startStage) return { ...s, stage: propsIn.startStage }
+  return { ...s, ...guardRoute({ ...routeOf(s), stage: session ? 'app' : 'landing' }, accessOf(s)) }
+}
+
+/** The current URL with `?stage=` dropped (the hash takes over) and a new hash. */
+function urlWithHash(hash: string): string {
+  const q = new URLSearchParams(window.location.search)
+  q.delete('stage')
+  const search = q.toString()
+  return window.location.pathname + (search ? `?${search}` : '') + hash
+}
+
 export function useApp(propsIn: Partial<AppProps> = {}) {
   const props = { ...DEFAULT_PROPS, ...propsIn }
-  // Read once per mount: a saved session decides whether a visitor who hasn't
-  // asked for a specific stage lands on the marketing page or straight in.
-  const [restored] = useState(loadSession)
-  const [S, setRaw] = useState<AppState>(INITIAL)
+  const [S, setRaw] = useState<AppState>(() => initialState(propsIn))
+  // Leaving a form that shouldn't be revisited with Back (log in, sign up, the
+  // broker hand-off) replaces its history entry instead of pushing a new one.
+  const replaceNext = useRef(true)
   // Captured once at mount; render derives every timestamp from this + `tick`,
   // so rendering never reads the wall clock.
   const [mountedAt] = useState(() => Date.now())
@@ -115,7 +163,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
 
   /** Any builder edit invalidates an existing backtest. */
   const touch = useCallback(
-    (patch: Partial<AppState>) => set(s => ({ ...patch, stale: !!s.bt })),
+    // A live strategy is locked: every builder edit is ignored until "Edit Strategy".
+    (patch: Partial<AppState>) => set(s => (s.status === 'live' ? {} : { ...patch, stale: !!s.bt })),
     [set],
   )
 
@@ -137,15 +186,79 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     return () => clearInterval(t)
   }, [])
 
+  /* ── URL sync: each page gets its own history entry ── */
+  const route = routeOf(S)
+  const hash = routeToHash(route)
+  const title = titleFor(route)
+  useEffect(() => {
+    document.title = title
+  }, [title])
+  // Runs after every render (a string compare), not only when `hash` changes:
+  // when Back or a typed URL is redirected by the guard to the page already
+  // showing, the state's hash is unchanged but the address bar still needs fixing.
+  useEffect(() => {
+    if (window.location.hash === hash) {
+      replaceNext.current = false
+      return
+    }
+    if (replaceNext.current) window.history.replaceState(null, '', urlWithHash(hash))
+    else window.history.pushState(null, '', urlWithHash(hash))
+    replaceNext.current = false
+    window.scrollTo(0, 0)
+  })
+
+  // Browser back / forward (and hand-edited hashes) drive the state.
+  useEffect(() => {
+    const onPop = () => {
+      const r = hashToRoute(window.location.hash)
+      // If the guard redirects, fix the URL in place rather than adding an entry.
+      replaceNext.current = true
+      setRaw(s => {
+        const target: Route = r
+          ? { ...routeOf(s), ...r }
+          : { ...routeOf(s), stage: s.signedIn ? 'app' : 'landing' }
+        return { ...s, ...CLOSE_OVERLAYS, ...guardRoute(target, accessOf(s)) }
+      })
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  // Escape closes the notification panel and the account menu.
+  const overlayOpen = S.notifOpen || S.menuOpen
+  useEffect(() => {
+    if (!overlayOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setRaw(s => ({ ...s, notifOpen: false, menuOpen: false }))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [overlayOpen])
+
   const go = useCallback(
-    (scr: Screen) => () => set({ screen: scr, openRow: null, notifOpen: false }),
+    (scr: Screen) => () =>
+      set(s => ({
+        ...CLOSE_OVERLAYS,
+        screen: scr,
+        stage: 'app' as const,
+        // Settings is reached from anywhere, so remember where to go back to.
+        backTo: scr === 'settings' && s.screen !== 'settings' ? s.screen : s.backTo,
+      })),
     [set],
   )
+
+  /** Ends the demo session and returns to the landing page with a clean slate. */
+  const signOut = useCallback((stage: 'landing' | 'signup') => {
+    clearSession()
+    setRaw(s => ({ ...INITIAL, stage, tick: s.tick }))
+  }, [])
 
   /** Applies an edit to condition i; any edit marks an existing backtest stale. */
   const setDraft = useCallback(
     (i: number, edit: (d: CondDraft) => CondDraft) => {
       set(s => {
+        if (s.status === 'live') return {}
         const conds = s.conds.map((d, k) => (k === i ? edit(d) : d))
         const out: Partial<AppState> = { conds, stale: !!s.bt, suggest: null }
         const sym = conds[0]?.cond.symbol
@@ -261,6 +374,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
         on: (S.joins[i - 1] || 'AND') === j,
         pick: () =>
           set(s => {
+            if (s.status === 'live') return {}
             const joins = s.joins.slice()
             joins[i - 1] = j
             return { joins, stale: !!s.bt }
@@ -316,20 +430,27 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
 
       /* symbol search */
       onSymbol: (v: string) =>
-        set(s => ({
+        set(s => s.status === 'live' ? {} : ({
           conds: s.conds.map((x, k) => (k === i ? setSymbol(x, 1, v) : x)),
           suggest: { i, field: 1 as const },
           stale: !!s.bt,
           actionSymbol: i === 0 ? v : s.actionSymbol,
         })),
       onSymbol2: (v: string) =>
-        set(s => ({
+        set(s => s.status === 'live' ? {} : ({
           conds: s.conds.map((x, k) => (k === i ? setSymbol(x, 2, v) : x)),
           suggest: { i, field: 2 as const },
           stale: !!s.bt,
         })),
       focusSymbol: () => set({ suggest: { i, field: 1 } }),
       focusSymbol2: () => set({ suggest: { i, field: 2 } }),
+      // Clicking away closes the suggestions. Delayed so a click on a
+      // suggestion lands first, and only if focus didn't move to the other field.
+      blurSymbol: (field: 1 | 2) => () =>
+        setTimeout(
+          () => set(s => (s.suggest?.i === i && s.suggest.field === field ? { suggest: null } : {})),
+          150,
+        ),
       showSuggest: !!q && !locked,
       noMatch: !!q && matches.length === 0,
       suggestions: matches.map(x => ({
@@ -339,10 +460,12 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
         pick: () => setDraft(i, y => setSymbol(y, suggestField, x.s)),
       })),
       remove: () =>
-        set(s => ({
+        set(s => s.status === 'live' ? {} : ({
           conds: s.conds.filter((_, k) => k !== i),
-          joins: s.joins.slice(0, Math.max(0, s.conds.length - 2)),
+          // joins[k] sits between condition k and k+1, so drop the one before i.
+          joins: s.joins.filter((_, k) => k !== i - 1),
           stale: !!s.bt,
+          suggest: null,
         })),
     }
   })
@@ -613,7 +736,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     actionLabel: n.action,
     onAction: () =>
       set(s => ({
-        notifOpen: false,
+        ...CLOSE_OVERLAYS,
         connLost: false,
         screen: (n.goTo as Screen) || s.screen,
       })),
@@ -635,9 +758,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
           ? 'Fair. Add a symbol to reach Strong.'
           : 'Add length and a number to strengthen it.'
 
-  // An explicit ?stage= always wins, so the landing page stays reachable while
-  // signed in; otherwise the saved session decides.
-  const stage = S.stage ?? propsIn.startStage ?? (restored ? 'app' : 'landing')
+  const stage = S.stage
   const inApp = stage === 'app'
   const connDown = S.connLost === null ? props.connectionLost === true : S.connLost
   const initials = (S.profileName || 'NT')
@@ -678,8 +799,12 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     isStrategies: inApp && S.screen === 'strategies',
     isSettings: inApp && S.screen === 'settings',
     goBuilder: go('builder'), goMonitor: go('monitor'), goAudit: go('audit'),
+    goStrategies: go('strategies'),
     openBuilderInMonitor: () =>
-      set({ screen: 'monitor', monitorId: BUILDER_ID, openRow: null, notifOpen: false }),
+      set({ ...CLOSE_OVERLAYS, screen: 'monitor', monitorId: BUILDER_ID }),
+    /** Settings' back link: the screen the user came from. */
+    backLabel: SCREEN_LABEL[S.backTo === 'settings' ? 'strategies' : S.backTo],
+    goBack: go(S.backTo === 'settings' ? 'strategies' : S.backTo),
     ghost,
 
     isLanding: stage === 'landing',
@@ -691,12 +816,19 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     isBrokerDone: stage === 'broker' && S.brokerStep === 'done',
 
     brokerOk: !connDown, brokerDown: connDown,
-    goSettings: () => set({ screen: 'settings', notifOpen: false }),
+    goSettings: go('settings'),
+    isSettingsScreen: S.screen === 'settings',
     goBrokerFlow: () =>
-      set({ stage: 'broker', brokerStep: 'select', brokerPick: null, notifOpen: false }),
+      set({ ...CLOSE_OVERLAYS, stage: 'broker', brokerStep: 'select', brokerPick: null }),
     initials,
+    signedIn: S.signedIn,
+    brokerLinked: S.brokerLinked,
+    logout: () => signOut('landing'),
+    menuOpen: S.menuOpen,
+    toggleMenu: () => set(s => ({ menuOpen: !s.menuOpen, notifOpen: false })),
+    closeOverlays: () => set({ notifOpen: false, menuOpen: false }),
     notifOpen: S.notifOpen, notifs, unreadCount: unread, hasUnread: unread > 0,
-    toggleNotif: () => set(s => ({ notifOpen: !s.notifOpen })),
+    toggleNotif: () => set(s => ({ notifOpen: !s.notifOpen, menuOpen: false })),
     markRead: () => set({ readAll: true }),
     connLost: connDown,
     reconnect: () => set({ connLost: false }),
@@ -705,29 +837,53 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     pwBars: [0, 1, 2].map(i => ({ filled: i < score })),
     pwLabel, pwHint,
     pwMismatch: S.suPw2.length > 0 && S.suPw2 !== S.suPw,
-    submitSignup: () =>
-      set(s => {
-        const valid =
-          s.suEmail.trim().length > 0 &&
-          s.suPw.length > 0 &&
-          !(s.suPw2.length > 0 && s.suPw2 !== s.suPw)
-        if (!valid) return {}
-        const name = s.suName.trim() || s.profileName
-        const email = s.suEmail.trim() || s.profileEmail
-        saveSession({ name, email })
-        // New accounts still have to connect a broker — step 2 of 2 by design.
-        return { stage: 'broker', brokerStep: 'select', profileName: name, profileEmail: email }
-      }),
-    goLogin: () => set({ stage: 'login' }),
-    goSignup: () => set({ stage: 'signup' }),
-    submitLogin: () =>
-      set(s => {
-        if (!s.liEmail.trim() || !s.liPw) return {}
-        const email = s.liEmail.trim() || s.profileEmail
-        saveSession({ name: s.profileName, email })
-        // Returning users already connected a broker, so go straight to the app.
-        return { stage: 'app', screen: 'strategies', profileEmail: email }
-      }),
+    authError: S.authError,
+    submitSignup: () => {
+      const email = S.suEmail.trim()
+      const error = !EMAIL_RE.test(email)
+        ? 'Enter a valid email address.'
+        : S.suPw.length < 6
+          ? 'Choose a password of at least 6 characters.'
+          : S.suPw2 !== S.suPw
+            ? 'The two passwords don\'t match.'
+            : ''
+      if (error) return set({ authError: error })
+      const name = S.suName.trim() || nameFromEmail(email)
+      saveSession({ name, email, broker: null })
+      // The sign-up form shouldn't come back on Back once the account exists.
+      replaceNext.current = true
+      // New accounts still have to connect a broker — step 2 of 2 by design.
+      set({
+        ...CLOSE_OVERLAYS, stage: 'broker', brokerStep: 'select', brokerPick: null,
+        signedIn: true, brokerLinked: false,
+        profileName: name, profileEmail: email, suPw: '', suPw2: '',
+      })
+    },
+    goLanding: () => set({ ...CLOSE_OVERLAYS, stage: 'landing' }),
+    goLogin: () => set({ ...CLOSE_OVERLAYS, stage: 'login' }),
+    goSignup: () => set({ ...CLOSE_OVERLAYS, stage: 'signup' }),
+    /** Landing CTAs: sign up when signed out, straight back into the app when signed in. */
+    goPrimary: () =>
+      set(s => ({ ...CLOSE_OVERLAYS, ...guardRoute({ ...routeOf(s), stage: s.signedIn ? 'app' : 'signup' }, accessOf(s)) })),
+    forgotNote: S.forgotNote,
+    forgotPassword: () => set({ forgotNote: true }),
+    submitLogin: () => {
+      const email = S.liEmail.trim()
+      const error = !EMAIL_RE.test(email)
+        ? 'Enter the email address you signed up with.'
+        : !S.liPw
+          ? 'Enter your password.'
+          : ''
+      if (error) return set({ authError: error })
+      const name = nameFromEmail(email)
+      // Returning users already connected a broker, so go straight to the app.
+      saveSession({ name, email, broker: S.brokerName })
+      replaceNext.current = true
+      set({
+        ...CLOSE_OVERLAYS, stage: 'app', screen: 'strategies',
+        signedIn: true, brokerLinked: true, profileName: name, profileEmail: email, liPw: '',
+      })
+    },
 
     /* broker connect */
     brokers: [
@@ -739,9 +895,33 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     brokerPick: S.brokerPick || 'your broker',
     oauthUrl:
       'https://' + String(S.brokerPick || 'broker').toLowerCase() + '.com/connect/login?api_key=nct_live',
-    startOauth: () => set({ brokerStep: 'oauth' }),
-    finishOauth: () => set(s => ({ brokerStep: 'done', brokerName: s.brokerPick || s.brokerName })),
-    enterApp: () => set({ stage: 'app', screen: 'strategies' }),
+    startOauth: () => set({ ...CLOSE_OVERLAYS, brokerStep: 'oauth' }),
+    backToBrokers: () => set({ ...CLOSE_OVERLAYS, brokerStep: 'select', oPw: '', oTotp: '' }),
+    /** Leaves the broker flow for the app without changing the connected broker. */
+    cancelBrokerFlow: () =>
+      set({ ...CLOSE_OVERLAYS, stage: 'app', screen: 'settings', brokerPick: null }),
+    finishOauth: () => {
+      const error = !S.oClient.trim()
+        ? 'Enter your client ID.'
+        : !S.oPw
+          ? 'Enter your broker password.'
+          : !/^\d{6}$/.test(S.oTotp.trim())
+            ? 'The TOTP code is the 6 digits from your authenticator app.'
+            : ''
+      if (error) return set({ authError: error })
+      const broker = S.brokerPick || S.brokerName
+      saveSession({ name: S.profileName, email: S.profileEmail, broker })
+      // Back from "Connected" shouldn't land on the broker's login form again.
+      replaceNext.current = true
+      set({
+        ...CLOSE_OVERLAYS, brokerStep: 'done', brokerName: broker, brokerLinked: true,
+        connLost: false, oPw: '', oTotp: '',
+      })
+    },
+    enterApp: () => {
+      replaceNext.current = true
+      set({ ...CLOSE_OVERLAYS, stage: 'app', screen: 'strategies' })
+    },
     connSummary,
 
     /* strategies overview */
@@ -774,10 +954,45 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     deactivateAll: () => set(s => ({ allPaused: !s.allPaused, pausedIds: {} })),
     deactivateLabel: S.allPaused ? 'All deactivated' : 'Deactivate all',
     deleteArmed: S.deleteText.trim().toUpperCase() === 'DELETE',
-    doDelete: () => {
-      clearSession()
-      set({ stage: 'signup', deleteText: '', screen: 'strategies' })
-    },
+    doDelete: () => signOut('signup'),
+
+    /* profile + password (demo: kept in memory and the local session only) */
+    profileEditing: S.profileEditing,
+    profileDraft: S.profileDraft,
+    profileError:
+      S.profileEditing && !EMAIL_RE.test(S.profileDraft.email.trim()) ? 'Enter a valid email address.' : '',
+    startEditProfile: () =>
+      set(s => ({ profileEditing: true, profileDraft: { name: s.profileName, email: s.profileEmail } })),
+    onProfileDraft: (k: 'name' | 'email', v: string) =>
+      set(s => ({ profileDraft: { ...s.profileDraft, [k]: v } })),
+    cancelEditProfile: () => set({ profileEditing: false }),
+    saveProfile: () =>
+      set(s => {
+        const email = s.profileDraft.email.trim()
+        if (!EMAIL_RE.test(email)) return {}
+        const name = s.profileDraft.name.trim() || nameFromEmail(email)
+        saveSession({ name, email, broker: s.brokerLinked ? s.brokerName : null })
+        return { profileEditing: false, profileName: name, profileEmail: email }
+      }),
+    pwOpen: S.pwOpen,
+    pwMsg: S.pwMsg,
+    togglePwForm: () =>
+      set(s => ({ pwOpen: !s.pwOpen, pwCur: '', pwNew: '', pwNew2: '', pwMsg: null })),
+    savePassword: () =>
+      set(s => {
+        const text = !s.pwCur
+          ? 'Enter your current password.'
+          : s.pwNew.length < 6
+            ? 'The new password needs at least 6 characters.'
+            : s.pwNew !== s.pwNew2
+              ? 'The new passwords don\'t match.'
+              : ''
+        if (text) return { pwMsg: { ok: false, text } }
+        return {
+          pwOpen: false, pwCur: '', pwNew: '', pwNew2: '',
+          pwMsg: { ok: true, text: 'Password updated. (Demo: no account server stores it yet.)' },
+        }
+      }),
 
     /* builder */
     // Naming is metadata, so it deliberately does not invalidate the backtest.
@@ -797,7 +1012,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     conds, condCount: S.conds.length,
     canAddCond: S.conds.length < 3 && !locked,
     addCond: () =>
-      set(s => ({
+      set(s => s.status === 'live' || s.conds.length >= 3 ? {} : ({
         conds: s.conds.concat([draftOf({
           ...defaultCondition(s.conds[0].cond.symbol, 'rsi', priceOf(s.conds[0].cond.symbol)),
           right: { kind: 'value', value: 32 },
@@ -810,7 +1025,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     dayOpts: DAYS.map(d => ({
       label: d,
       on: !!S.days[d],
-      toggle: () => set(s => ({ days: { ...s.days, [d]: !s.days[d] }, stale: !!s.bt })),
+      toggle: () =>
+        set(s => (s.status === 'live' ? {} : { days: { ...s.days, [d]: !s.days[d] }, stale: !!s.bt })),
     })),
     sideOpts: (['BUY', 'SELL'] as const).map(v => ({
       label: v, on: S.side === v, pick: () => touch({ side: v }),

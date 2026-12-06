@@ -3,7 +3,12 @@
  * the visitor claims to be so a refresh doesn't drop them back on the landing
  * page. Never treat this as authentication.
  */
-export type Session = { name: string; email: string }
+export type Session = {
+  name: string
+  email: string
+  /** Connected broker; null while a new sign-up hasn't connected one yet. */
+  broker: string | null
+}
 
 const KEY = 'nct.session'
 
@@ -14,7 +19,10 @@ export function loadSession(): Session | null {
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<Session>
     if (typeof parsed?.email !== 'string') return null
-    return { name: String(parsed.name ?? ''), email: parsed.email }
+    // Sessions saved before `broker` existed came from a completed sign-in.
+    const broker =
+      typeof parsed.broker === 'string' ? parsed.broker : parsed.broker === null ? null : 'Zerodha'
+    return { name: String(parsed.name ?? ''), email: parsed.email, broker }
   } catch {
     return null
   }
@@ -34,4 +42,12 @@ export function clearSession(): void {
   } catch {
     // Non-fatal.
   }
+}
+
+/** "ananya.rao@email.com" -> "Ananya Rao": a display name when none was given. */
+export function nameFromEmail(email: string): string {
+  const local = email.split('@')[0] ?? ''
+  const words = local.split(/[._\-+]+/).filter(Boolean)
+  if (!words.length) return 'Trader'
+  return words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ')
 }

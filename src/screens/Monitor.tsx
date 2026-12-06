@@ -1,20 +1,25 @@
+import { useEffect, useState } from 'react'
 import { C, F, shadowSm } from '../lib/theme'
 import { HoverBtn } from '../components/Hoverable'
-import { Sentence } from '../components/ui'
+import { BackLink, Sentence } from '../components/ui'
+import { useMediaQuery } from '../lib/useMediaQuery'
 import type { App } from '../state/useApp'
 
 export function Monitor({ app }: { app: App }) {
+  // The feed and position card sit side by side only when both have room.
+  const narrow = useMediaQuery('(max-width: 900px)')
   return (
     <div style={{ maxWidth: 1180, margin: '0 auto' }}>
       {app.monEmpty && <EmptyState app={app} />}
       {app.monLive && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-          {app.hasMultipleStrategies && <StrategyTabs app={app} />}
+          <BackLink onClick={app.goStrategies} style={{ marginBottom: -8 }}>All strategies</BackLink>
+          {app.hasMultipleStrategies && <StrategyPicker app={app} />}
           <StrategyBar app={app} />
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'minmax(0,1.35fr) minmax(0,1fr)',
+              gridTemplateColumns: narrow ? 'minmax(0,1fr)' : 'minmax(0,1.35fr) minmax(0,1fr)',
               gap: 22,
               alignItems: 'start',
             }}
@@ -104,44 +109,159 @@ function EmptyState({ app }: { app: App }) {
   )
 }
 
-/** Lets the user switch between the strategies they have running. */
-function StrategyTabs({ app }: { app: App }) {
+type Tab = App['monitorTabs'][number]
+
+/** Status dot: lime and pulsing when running, grey when paused, dashed for a draft. */
+function StatusDot({ t, onDark }: { t: Tab; onDark?: boolean }) {
   return (
-    <div
-      role="tablist"
-      aria-label="Running strategies"
+    <span
+      aria-hidden
       style={{
-        display: 'flex', gap: 5, padding: 5, borderRadius: 999,
-        background: C.surface, border: `1px solid ${C.line}`, boxShadow: shadowSm,
-        overflowX: 'auto', width: 'max-content', maxWidth: '100%',
+        width: 8, height: 8, borderRadius: '50%', flex: 'none',
+        background: t.draft ? 'transparent' : t.running ? (onDark ? C.lime : C.green) : C.faint,
+        border: t.draft ? `1px dashed ${C.faint}` : undefined,
+        animation: t.running && !t.draft ? 'blip 2.4s ease-in-out infinite' : undefined,
       }}
-    >
-      {app.monitorTabs.map(t => (
+    />
+  )
+}
+
+const statusText = (t: Tab) => (t.draft ? 'Draft' : t.running ? 'Running' : 'Paused')
+
+/** Dropdown for switching between the strategies being monitored. */
+function StrategyPicker({ app }: { app: App }) {
+  const [open, setOpen] = useState(false)
+  const current = app.monitorTabs.find(t => t.on) ?? app.monitorTabs[0]
+  const runningCount = app.monitorTabs.filter(t => t.running && !t.draft).length
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+      <span
+        style={{
+          font: `700 10px/1 ${F.body}`, letterSpacing: '.16em',
+          textTransform: 'uppercase', color: C.faint,
+        }}
+      >
+        Monitoring
+      </span>
+
+      <div style={{ position: 'relative', minWidth: 0, maxWidth: '100%' }}>
         <HoverBtn
-          key={t.id}
-          onClick={t.pick}
-          hover={t.on ? undefined : { background: C.hover, color: C.ink }}
+          onClick={() => setOpen(o => !o)}
+          ariaLabel={`Strategy: ${current.name}. Change strategy`}
+          ariaExpanded={open}
+          hover={{ borderColor: C.edgeStrong }}
           style={{
-            display: 'flex', alignItems: 'center', gap: 9, flex: 'none',
-            border: 'none', cursor: 'pointer', padding: '11px 20px', borderRadius: 999,
-            background: t.on ? C.ink : 'transparent',
-            color: t.on ? C.inkInv : C.muted,
-            font: `${t.on ? 700 : 600} 11px/1 ${F.body}`,
-            letterSpacing: '.08em', textTransform: 'uppercase', whiteSpace: 'nowrap',
+            display: 'flex', alignItems: 'center', gap: 12, maxWidth: '100%',
+            minWidth: 280, padding: '12px 16px 12px 18px', borderRadius: 999,
+            border: `1px solid ${open ? C.ink : C.line4}`, background: C.surface,
+            boxShadow: shadowSm, cursor: 'pointer', color: C.ink, textAlign: 'left',
           }}
         >
+          <StatusDot t={current} />
           <span
-            aria-hidden
             style={{
-              width: 7, height: 7, borderRadius: '50%', flex: 'none',
-              background: t.draft ? 'transparent' : t.running ? C.lime : C.faint,
-              border: t.draft ? `1px dashed ${t.on ? 'rgba(253,252,249,.6)' : C.faint}` : undefined,
-              animation: t.running && !t.draft ? 'blip 2.4s ease-in-out infinite' : undefined,
+              flex: 1, minWidth: 0, font: `600 14px/1.2 ${F.body}`, letterSpacing: '-.01em',
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             }}
-          />
-          {t.name}
+          >
+            {current.name}
+          </span>
+          <span style={{ font: `500 11px/1 ${F.mono}`, color: C.faint, whiteSpace: 'nowrap' }}>
+            {current.sym}
+          </span>
+          <svg
+            width="11" height="7" viewBox="0 0 11 7" aria-hidden
+            style={{ flex: 'none', transform: open ? 'rotate(180deg)' : undefined, transition: 'transform .15s' }}
+          >
+            <path d="M1 1l4.5 4.5L10 1" fill="none" stroke={C.ink} strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
         </HoverBtn>
-      ))}
+
+        {open && (
+          <>
+            {/* Click anywhere outside the list to close it. */}
+            <div
+              aria-hidden
+              onClick={() => setOpen(false)}
+              style={{ position: 'fixed', inset: 0, zIndex: 30 }}
+            />
+            <div
+              role="group"
+              aria-label="Strategies"
+              style={{
+                position: 'absolute', top: 'calc(100% + 8px)', left: 0, zIndex: 40,
+                width: 'max(100%, 340px)', maxWidth: '90vw', maxHeight: 360, overflowY: 'auto',
+                background: C.surface, border: `1px solid ${C.line3}`, borderRadius: 20,
+                boxShadow: '0 34px 70px -34px rgba(20,20,15,.5)', animation: 'fadein .16s ease',
+              }}
+            >
+              <div
+                style={{
+                  padding: '12px 18px', background: C.surfaceAlt, borderBottom: `1px solid ${C.line2}`,
+                  font: `700 9px/1 ${F.body}`, letterSpacing: '.16em',
+                  textTransform: 'uppercase', color: C.faint,
+                }}
+              >
+                {app.monitorTabs.length} strategies · {runningCount} running
+              </div>
+              {app.monitorTabs.map(t => (
+                <HoverBtn
+                  key={t.id}
+                  onClick={() => {
+                    t.pick()
+                    setOpen(false)
+                  }}
+                  hover={t.on ? undefined : { background: C.hover }}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 12, width: '100%',
+                    padding: '14px 18px', border: 'none', borderTop: `1px solid ${C.line2}`,
+                    background: t.on ? C.ink : 'transparent', color: t.on ? C.inkInv : C.ink,
+                    cursor: 'pointer', textAlign: 'left',
+                  }}
+                >
+                  <StatusDot t={t} onDark={t.on} />
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span
+                      style={{
+                        display: 'block', font: `600 13.5px/1.25 ${F.body}`,
+                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {t.name}
+                    </span>
+                    <span
+                      style={{
+                        display: 'block', marginTop: 4, font: `500 11px/1 ${F.mono}`,
+                        color: t.on ? 'rgba(253,252,249,.55)' : C.faint,
+                      }}
+                    >
+                      {t.sym}
+                    </span>
+                  </span>
+                  <span
+                    style={{
+                      font: `700 9px/1 ${F.body}`, letterSpacing: '.13em', textTransform: 'uppercase',
+                      color: t.on ? 'rgba(253,252,249,.7)' : t.running && !t.draft ? C.greenInk : C.muted,
+                    }}
+                  >
+                    {statusText(t)}
+                  </span>
+                </HoverBtn>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
     </div>
   )
 }
@@ -234,16 +354,17 @@ function StrategyBar({ app }: { app: App }) {
             )}
             {running ? 'Pause Strategy' : 'Resume Strategy'}
           </HoverBtn>
+          {/* Only the builder's own strategy can be edited; sample strategies link to their log. */}
           <button
             type="button"
-            onClick={app.goBuilder}
+            onClick={app.selectedIsBuilder ? app.goBuilder : app.goAudit}
             style={{
               border: 'none', background: 'transparent', cursor: 'pointer', padding: '0 0 4px',
               font: `700 10px/1 ${F.body}`, letterSpacing: '.13em', textTransform: 'uppercase',
               color: C.muted, borderBottom: '1px solid rgba(20,20,15,.22)',
             }}
           >
-            Edit strategy
+            {app.selectedIsBuilder ? 'Edit strategy' : 'View audit log'}
           </button>
         </div>
       </div>
@@ -410,7 +531,7 @@ function Position({ app }: { app: App }) {
         </div>
         <div
           style={{
-            marginTop: 24, display: 'flex', gap: 28, paddingTop: 20,
+            marginTop: 24, display: 'flex', flexWrap: 'wrap', gap: 28, paddingTop: 20,
             borderTop: '1px solid rgba(253,252,249,.14)',
           }}
         >

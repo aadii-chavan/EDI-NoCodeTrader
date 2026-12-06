@@ -78,7 +78,7 @@ export function Landing({ app }: { app: App }) {
         <Disclaimer />
         <FinalCta app={app} />
       </main>
-      <Footer />
+      <Footer app={app} />
     </div>
   )
 }
@@ -91,7 +91,8 @@ function Band({
   children: ReactNode; style?: CSSProperties; id?: string
 }) {
   return (
-    <section id={id} style={{ padding: '84px 0', ...style }}>
+    // scrollMarginTop keeps a jumped-to section clear of the sticky header.
+    <section id={id} style={{ padding: '84px 0', scrollMarginTop: 40, ...style }}>
       <div style={SHELL}>{children}</div>
     </section>
   )
@@ -212,10 +213,17 @@ function LandingHeader({ app }: { app: App }) {
           gap: 16, paddingTop: 16, paddingBottom: 16,
         }}
       >
-        <Mark />
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="NoCodeTrader, back to top"
+          style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', color: C.ink }}
+        >
+          <Mark />
+        </button>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <HoverBtn
-            onClick={app.goLogin}
+            onClick={app.signedIn ? app.logout : app.goLogin}
             hover={{ background: C.hover, color: C.ink }}
             style={{
               border: 'none', cursor: 'pointer', padding: '13px 20px', borderRadius: 999,
@@ -223,10 +231,10 @@ function LandingHeader({ app }: { app: App }) {
               letterSpacing: '.11em', textTransform: 'uppercase',
             }}
           >
-            Log in
+            {app.signedIn ? 'Log out' : 'Log in'}
           </HoverBtn>
-          <CtaBtn onClick={app.goSignup} size="sm">
-            Get started
+          <CtaBtn onClick={app.goPrimary} size="sm">
+            {app.signedIn ? 'Open dashboard' : 'Get started'}
           </CtaBtn>
         </div>
       </div>
@@ -270,7 +278,12 @@ function Hero({ app, narrow }: { app: App; narrow: boolean }) {
           marginTop: 34, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 18,
         }}
       >
-        <CtaBtn onClick={app.goSignup}>Get started</CtaBtn>
+        <CtaBtn onClick={app.goPrimary}>{app.signedIn ? 'Open dashboard' : 'Get started'}</CtaBtn>
+        {app.signedIn ? (
+          <span style={{ font: `500 13px/1 ${F.body}`, color: C.muted }}>
+            Signed in as {app.state.profileEmail}
+          </span>
+        ) : (
         <span style={{ font: `500 13px/1 ${F.body}`, color: C.muted }}>
           Already have an account?{' '}
           <button
@@ -285,6 +298,7 @@ function Hero({ app, narrow }: { app: App; narrow: boolean }) {
             Log in
           </button>
         </span>
+        )}
       </div>
     </Band>
   )
@@ -602,7 +616,7 @@ const STEP_VIZ = [VizDefine, VizBacktest, VizActivate, VizMonitor]
 
 function HowItWorks({ narrow }: { narrow: boolean }) {
   return (
-    <Band>
+    <Band id="how-it-works">
       <SectionHead
         narrow={narrow}
         eyebrow="How it works"
@@ -839,7 +853,7 @@ const CONTROLS = [
 
 function Compliance({ narrow }: { narrow: boolean }) {
   return (
-    <Band>
+    <Band id="compliance">
       <div
         style={{
           position: 'relative', overflow: 'hidden', background: C.ink, color: C.inkInv,
@@ -943,7 +957,7 @@ function Compliance({ narrow }: { narrow: boolean }) {
 
 function Disclaimer() {
   return (
-    <section style={{ padding: '0 0 84px' }}>
+    <section id="risk-disclaimer" style={{ padding: '0 0 84px', scrollMarginTop: 90 }}>
       <div style={SHELL}>
         <div
           style={{
@@ -1016,7 +1030,7 @@ function FinalCta({ app }: { app: App }) {
             and a permanent record of every decision.
           </p>
           <div style={{ marginTop: 32, display: 'flex', justifyContent: 'center' }}>
-            <CtaBtn onClick={app.goSignup}>Get started</CtaBtn>
+            <CtaBtn onClick={app.goPrimary}>{app.signedIn ? 'Open dashboard' : 'Get started'}</CtaBtn>
           </div>
         </div>
       </div>
@@ -1024,11 +1038,15 @@ function FinalCta({ app }: { app: App }) {
   )
 }
 
-function Footer() {
+function Footer({ app }: { app: App }) {
   const link: CSSProperties = {
     font: `500 12.5px/1 ${F.body}`, color: C.muted, textDecoration: 'none',
-    borderBottom: '1px solid transparent', paddingBottom: 2,
+    border: 'none', borderBottom: '1px solid transparent', paddingBottom: 2,
+    background: 'transparent', cursor: 'pointer', padding: '0 0 2px',
   }
+  // Scroll in-page rather than using #anchors: the hash is the app's router.
+  const jump = (id: string) => () =>
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   return (
     <footer style={{ borderTop: `1px solid ${C.line2}`, padding: '30px 0 44px' }}>
       <div
@@ -1040,15 +1058,18 @@ function Footer() {
       >
         <Mark />
         <nav style={{ display: 'flex', flexWrap: 'wrap', gap: 24 }}>
-          <a href="#terms" style={link}>
-            Terms
-          </a>
-          <a href="#privacy" style={link}>
-            Privacy
-          </a>
-          <a href="#contact" style={link}>
-            Contact
-          </a>
+          <button type="button" onClick={jump('how-it-works')} style={link}>
+            How it works
+          </button>
+          <button type="button" onClick={jump('compliance')} style={link}>
+            Compliance
+          </button>
+          <button type="button" onClick={jump('risk-disclaimer')} style={link}>
+            Risk disclaimer
+          </button>
+          <button type="button" onClick={app.signedIn ? app.goPrimary : app.goLogin} style={link}>
+            {app.signedIn ? 'Dashboard' : 'Log in'}
+          </button>
         </nav>
         <div style={{ font: `500 12px/1 ${F.body}`, color: C.faint }}>
           Student project · not a live trading service

@@ -11,7 +11,16 @@ export function Chrome({ app }: { app: App }) {
           gap: 18, flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 11, paddingRight: 6 }}>
+        <HoverBtn
+          onClick={app.goStrategies}
+          title="Go to your strategies"
+          ariaLabel="NoCodeTrader home: your strategies"
+          hover={{ opacity: 0.75 }}
+          style={{
+            display: 'flex', alignItems: 'center', gap: 11, paddingRight: 6,
+            border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, color: C.ink,
+          }}
+        >
           <div
             style={{
               width: 30, height: 30, borderRadius: 9, background: C.ink,
@@ -23,12 +32,14 @@ export function Chrome({ app }: { app: App }) {
           <div style={{ font: `700 15px/1 ${F.display}`, letterSpacing: '-.02em' }}>
             NoCodeTrader
           </div>
-        </div>
+        </HoverBtn>
 
         <nav
+          aria-label="Main"
           style={{
             display: 'flex', gap: 4, padding: 5, background: C.surface,
             border: `1px solid ${C.line}`, borderRadius: 999, boxShadow: shadowSm,
+            maxWidth: '100%', overflowX: 'auto',
           }}
         >
           {app.navItems.map(n => (
@@ -41,6 +52,7 @@ export function Chrome({ app }: { app: App }) {
                 alignItems: n.active ? 'center' : undefined,
                 gap: n.active ? 8 : undefined,
                 border: 'none', cursor: 'pointer', padding: '11px 20px', borderRadius: 999,
+                flex: 'none', whiteSpace: 'nowrap',
                 background: n.active ? C.ink : 'transparent',
                 color: n.active ? C.inkInv : C.muted,
                 font: `${n.active ? 700 : 600} 11px/1 ${F.body}`,
@@ -107,6 +119,9 @@ export function Chrome({ app }: { app: App }) {
 
           <HoverBtn
             onClick={app.toggleNotif}
+            title="Notifications"
+            ariaLabel={app.hasUnread ? `Notifications, ${app.unreadCount} unread` : 'Notifications'}
+            ariaExpanded={app.notifOpen}
             hover={{ borderColor: C.edgeStrong }}
             style={{
               position: 'relative', width: 46, height: 46, borderRadius: 999,
@@ -137,23 +152,80 @@ export function Chrome({ app }: { app: App }) {
           </HoverBtn>
 
           <HoverBtn
-            onClick={app.goSettings}
+            onClick={app.toggleMenu}
+            title="Account"
+            ariaLabel="Account menu"
+            ariaExpanded={app.menuOpen}
             hover={{ borderColor: C.edgeStrong }}
             style={{
-              width: 46, height: 46, borderRadius: 999, border: `1px solid ${C.line3}`,
-              background: C.surface, cursor: 'pointer', font: `700 12px/1 ${F.body}`,
-              letterSpacing: '.04em', color: C.ink, boxShadow: shadowSm,
+              width: 46, height: 46, borderRadius: 999,
+              border: `1px solid ${app.isSettingsScreen || app.menuOpen ? C.ink : C.line3}`,
+              background: app.isSettingsScreen ? C.ink : C.surface, cursor: 'pointer',
+              font: `700 12px/1 ${F.body}`, letterSpacing: '.04em',
+              color: app.isSettingsScreen ? C.inkInv : C.ink, boxShadow: shadowSm,
             }}
           >
             {app.initials}
           </HoverBtn>
 
           {app.notifOpen && <NotifPanel app={app} />}
+          {app.menuOpen && <AccountMenu app={app} />}
         </div>
       </div>
 
+      {/* Click anywhere outside an open panel to close it. */}
+      {(app.notifOpen || app.menuOpen) && (
+        <div
+          aria-hidden
+          onClick={app.closeOverlays}
+          style={{ position: 'fixed', inset: 0, zIndex: 30, background: 'transparent' }}
+        />
+      )}
+
       {app.connLost && <ConnBanner app={app} />}
     </>
+  )
+}
+
+function AccountMenu({ app }: { app: App }) {
+  const item = (label: string, onClick: () => void, danger = false) => (
+    <HoverBtn
+      onClick={onClick}
+      hover={{ background: danger ? '#fdf1ed' : C.hover }}
+      style={{
+        display: 'flex', alignItems: 'center', width: '100%', textAlign: 'left',
+        padding: '14px 22px', border: 'none', background: 'transparent', cursor: 'pointer',
+        font: `600 13px/1.2 ${F.body}`, color: danger ? '#8d3120' : C.ink,
+      }}
+    >
+      {label}
+    </HoverBtn>
+  )
+  return (
+    <div
+      role="menu"
+      aria-label="Account"
+      style={{
+        position: 'absolute', top: 58, right: 0, width: 280, maxWidth: '86vw', zIndex: 40,
+        background: C.surface, border: `1px solid ${C.line3}`, borderRadius: 22,
+        boxShadow: shadowPop, overflow: 'hidden', animation: 'fadein .18s ease',
+      }}
+    >
+      <div style={{ padding: '18px 22px', background: C.surfaceAlt, borderBottom: `1px solid ${C.line2}` }}>
+        <div style={{ font: `600 15px/1.3 ${F.display}`, color: C.ink }}>{app.state.profileName}</div>
+        <div
+          style={{
+            marginTop: 5, font: `500 11.5px/1.3 ${F.mono}`, color: C.muted,
+            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+          }}
+        >
+          {app.state.profileEmail}
+        </div>
+      </div>
+      {item('Account & settings', app.goSettings)}
+      {item('Audit log', app.goAudit)}
+      <div style={{ borderTop: `1px solid ${C.line2}` }}>{item('Log out', app.logout, true)}</div>
+    </div>
   )
 }
 

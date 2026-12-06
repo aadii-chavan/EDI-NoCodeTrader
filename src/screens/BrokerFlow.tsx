@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { C, F, shadowSm } from '../lib/theme'
 import { HoverBtn, HoverDiv } from '../components/Hoverable'
-import { Eyebrow, Label } from '../components/ui'
+import { BackLink, Eyebrow, Label, LinkBtn } from '../components/ui'
 import type { App } from '../state/useApp'
 
 const oauthInput: CSSProperties = {
@@ -57,6 +57,22 @@ function ConnSummary({ app, fontSize }: { app: App; fontSize: string }) {
 export function BrokerSelect({ app }: { app: App }) {
   return (
     <div style={{ maxWidth: 940, margin: '0 auto', padding: '30px 0' }}>
+      <div
+        style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          gap: 12, marginBottom: 22, minHeight: 32,
+        }}
+      >
+        {app.brokerLinked ? (
+          // Reached from Settings ("Connect another broker"): let them change their mind.
+          <BackLink onClick={app.cancelBrokerFlow}>Back to settings</BackLink>
+        ) : (
+          <span style={{ font: `500 12px/1.5 ${F.body}`, color: C.muted }}>
+            Signed in as {app.state.profileEmail}
+          </span>
+        )}
+        {!app.brokerLinked && <LinkBtn onClick={app.logout}>Log out</LinkBtn>}
+      </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 34 }}>
         <div
           style={{
@@ -67,15 +83,17 @@ export function BrokerSelect({ app }: { app: App }) {
           <div style={{ width: 9, height: 9, borderRadius: '50%', background: C.lime }} />
         </div>
         <div style={{ font: `700 15px/1 ${F.display}`, letterSpacing: '-.02em' }}>NoCodeTrader</div>
-        <span
-          style={{
-            marginLeft: 6, display: 'inline-flex', padding: '6px 12px', borderRadius: 999,
-            border: `1px solid ${C.line4}`, font: `700 9px/1 ${F.body}`, letterSpacing: '.14em',
-            textTransform: 'uppercase', color: C.muted,
-          }}
-        >
-          Step 2 of 2 · required
-        </span>
+        {!app.brokerLinked && (
+          <span
+            style={{
+              marginLeft: 6, display: 'inline-flex', padding: '6px 12px', borderRadius: 999,
+              border: `1px solid ${C.line4}`, font: `700 9px/1 ${F.body}`, letterSpacing: '.14em',
+              textTransform: 'uppercase', color: C.muted,
+            }}
+          >
+            Step 2 of 2 · required
+          </span>
+        )}
       </div>
 
       <div
@@ -180,6 +198,9 @@ export function BrokerOauth({ app }: { app: App }) {
   const S = app.state
   return (
     <div style={{ maxWidth: 840, margin: '0 auto', padding: '30px 0' }}>
+      <div style={{ marginBottom: 14 }}>
+        <BackLink onClick={app.backToBrokers}>Choose a different broker</BackLink>
+      </div>
       <div
         style={{
           textAlign: 'center', font: `600 11px/1 ${F.body}`, letterSpacing: '.14em',
@@ -239,12 +260,20 @@ export function BrokerOauth({ app }: { app: App }) {
               </div>
             </div>
 
+            <form
+              noValidate
+              onSubmit={e => {
+                e.preventDefault()
+                app.finishOauth()
+              }}
+            >
             <div style={{ marginTop: 30, display: 'flex', flexDirection: 'column', gap: 15 }}>
               <div>
                 <Label>Client ID</Label>
                 <input
+                  autoComplete="username"
                   value={S.oClient}
-                  onChange={e => app.set({ oClient: e.target.value })}
+                  onChange={e => app.set({ oClient: e.target.value, authError: '' })}
                   placeholder="AB1234"
                   style={{ ...oauthInput, font: `500 15px/1.2 ${F.mono}` }}
                 />
@@ -253,8 +282,9 @@ export function BrokerOauth({ app }: { app: App }) {
                 <Label>Password</Label>
                 <input
                   type="password"
+                  autoComplete="current-password"
                   value={S.oPw}
-                  onChange={e => app.set({ oPw: e.target.value })}
+                  onChange={e => app.set({ oPw: e.target.value, authError: '' })}
                   placeholder="••••••••"
                   style={oauthInput}
                 />
@@ -262,8 +292,13 @@ export function BrokerOauth({ app }: { app: App }) {
               <div>
                 <Label>TOTP / 2FA code</Label>
                 <input
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
                   value={S.oTotp}
-                  onChange={e => app.set({ oTotp: e.target.value })}
+                  // Digits only, so a pasted "123 456" still works.
+                  onChange={e =>
+                    app.set({ oTotp: e.target.value.replace(/\D/g, '').slice(0, 6), authError: '' })
+                  }
                   placeholder="6-digit code"
                   style={{
                     ...oauthInput, width: 160, font: `500 16px/1.2 ${F.mono}`,
@@ -285,9 +320,20 @@ export function BrokerOauth({ app }: { app: App }) {
               bank details.
             </div>
 
+            {app.authError && (
+              <div
+                role="alert"
+                style={{
+                  marginTop: 16, padding: '12px 14px', borderRadius: 10, background: '#fdf1ed',
+                  border: '1px solid #e8c0b4', font: `600 12.5px/1.5 ${F.body}`, color: '#8d3120',
+                }}
+              >
+                {app.authError}
+              </div>
+            )}
+
             <button
-              type="button"
-              onClick={app.finishOauth}
+              type="submit"
               style={{
                 marginTop: 22, width: '100%', padding: '17px 30px', borderRadius: 10,
                 border: 'none', background: C.ink, color: C.inkInv, cursor: 'pointer',
@@ -296,6 +342,7 @@ export function BrokerOauth({ app }: { app: App }) {
             >
               Authorise &amp; continue
             </button>
+            </form>
             <div
               style={{
                 marginTop: 16, textAlign: 'center', font: `500 11px/1.6 ${F.body}`,

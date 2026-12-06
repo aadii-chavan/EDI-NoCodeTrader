@@ -284,6 +284,7 @@ function StrategyCard({ t }: { t: App['strats'][number] }) {
   return (
     <HoverDiv
       onClick={t.open}
+      ariaLabel={`${t.name}, ${chip.label}. ${t.isDraft ? 'Open in the builder' : 'Open the live monitor'}`}
       hover={{
         borderColor: 'rgba(20,20,15,.3)',
         boxShadow: '0 18px 40px -30px rgba(20,20,15,.4)',

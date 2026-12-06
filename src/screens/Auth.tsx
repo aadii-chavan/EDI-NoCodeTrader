@@ -1,7 +1,7 @@
+import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import { C, F } from '../lib/theme'
-import { HoverBtn } from '../components/Hoverable'
-import { Label } from '../components/ui'
+import { BackLink, Label } from '../components/ui'
 import type { App } from '../state/useApp'
 
 const input: CSSProperties = {
@@ -14,8 +14,40 @@ const input: CSSProperties = {
   color: C.ink,
 }
 
+/** Submits on Enter as well as on the button. */
+function Form({ onSubmit, children }: { onSubmit: () => void; children: React.ReactNode }) {
+  return (
+    <form
+      noValidate
+      onSubmit={e => {
+        e.preventDefault()
+        onSubmit()
+      }}
+    >
+      {children}
+    </form>
+  )
+}
+
+function FormError({ msg }: { msg: string }) {
+  if (!msg) return null
+  return (
+    <div
+      role="alert"
+      style={{
+        marginTop: 18, padding: '12px 14px', borderRadius: 12, background: '#fdf1ed',
+        border: '1px solid #e8c0b4', font: `600 12.5px/1.5 ${F.body}`, color: '#8d3120',
+      }}
+    >
+      {msg}
+    </div>
+  )
+}
+
 export function Auth({ app }: { app: App }) {
   const S = app.state
+  // Typing clears the last error so it doesn't linger over a corrected field.
+  const edit = (patch: Partial<typeof S>) => app.set({ ...patch, authError: '' })
   return (
     <div
       style={{
@@ -23,7 +55,10 @@ export function Auth({ app }: { app: App }) {
         alignItems: 'center', justifyContent: 'center', padding: '40px 0',
       }}
     >
-      <Wordmark />
+      <div style={{ width: '100%', maxWidth: 470, marginBottom: 18 }}>
+        <BackLink onClick={app.goLanding}>Back to home</BackLink>
+      </div>
+      <Wordmark onClick={app.goLanding} />
       <div
         style={{
           width: '100%', maxWidth: 470, background: C.surface,
@@ -32,7 +67,7 @@ export function Auth({ app }: { app: App }) {
         }}
       >
         {app.isSignup && (
-          <div>
+          <Form onSubmit={app.submitSignup}>
             <h1 style={{ margin: 0, font: `700 40px/1.02 ${F.display}`, letterSpacing: '-.04em' }}>
               Create your
               <br />
@@ -45,8 +80,9 @@ export function Auth({ app }: { app: App }) {
               <div>
                 <Label>Full name</Label>
                 <input
+                  autoComplete="name"
                   value={S.suName}
-                  onChange={e => app.set({ suName: e.target.value })}
+                  onChange={e => edit({ suName: e.target.value })}
                   placeholder="Ananya Rao"
                   style={input}
                 />
@@ -54,8 +90,10 @@ export function Auth({ app }: { app: App }) {
               <div>
                 <Label>Email</Label>
                 <input
+                  type="email"
+                  autoComplete="email"
                   value={S.suEmail}
-                  onChange={e => app.set({ suEmail: e.target.value })}
+                  onChange={e => edit({ suEmail: e.target.value })}
                   placeholder="you@email.com"
                   style={input}
                 />
@@ -64,8 +102,9 @@ export function Auth({ app }: { app: App }) {
                 <Label>Password</Label>
                 <input
                   type="password"
+                  autoComplete="new-password"
                   value={S.suPw}
-                  onChange={e => app.set({ suPw: e.target.value })}
+                  onChange={e => edit({ suPw: e.target.value })}
                   placeholder="••••••••"
                   style={input}
                 />
@@ -100,8 +139,9 @@ export function Auth({ app }: { app: App }) {
                 <Label>Confirm password</Label>
                 <input
                   type="password"
+                  autoComplete="new-password"
                   value={S.suPw2}
-                  onChange={e => app.set({ suPw2: e.target.value })}
+                  onChange={e => edit({ suPw2: e.target.value })}
                   placeholder="••••••••"
                   style={input}
                 />
@@ -115,21 +155,21 @@ export function Auth({ app }: { app: App }) {
               </div>
             </div>
             <p style={{ margin: '22px 0 0', font: `500 12px/1.7 ${F.body}`, color: C.muted }}>
-              By creating an account, you agree to our{' '}
-              <span style={{ borderBottom: '1px solid rgba(20,20,15,.3)' }}>Terms</span> and
-              acknowledge this platform executes real trades through your connected broker.
+              By creating an account, you agree to our Terms and acknowledge this platform executes
+              real trades through your connected broker.
             </p>
-            <SubmitBtn onClick={app.submitSignup}>Create account</SubmitBtn>
+            <FormError msg={app.authError} />
+            <SubmitBtn>Create account</SubmitBtn>
             <Switcher
               text="Already have an account?"
               cta="Log in"
               onClick={app.goLogin}
             />
-          </div>
+          </Form>
         )}
 
         {app.isLogin && (
-          <div>
+          <Form onSubmit={app.submitLogin}>
             <h1 style={{ margin: 0, font: `700 40px/1.02 ${F.display}`, letterSpacing: '-.04em' }}>
               Log in
             </h1>
@@ -140,8 +180,10 @@ export function Auth({ app }: { app: App }) {
               <div>
                 <Label>Email</Label>
                 <input
+                  type="email"
+                  autoComplete="email"
                   value={S.liEmail}
-                  onChange={e => app.set({ liEmail: e.target.value })}
+                  onChange={e => edit({ liEmail: e.target.value })}
                   placeholder="you@email.com"
                   style={input}
                 />
@@ -163,6 +205,7 @@ export function Auth({ app }: { app: App }) {
                   </span>
                   <button
                     type="button"
+                    onClick={app.forgotPassword}
                     style={{
                       border: 'none', background: 'transparent', cursor: 'pointer',
                       font: `600 11px/1 ${F.body}`, color: C.muted,
@@ -174,28 +217,49 @@ export function Auth({ app }: { app: App }) {
                 </div>
                 <input
                   type="password"
+                  autoComplete="current-password"
                   value={S.liPw}
-                  onChange={e => app.set({ liPw: e.target.value })}
+                  onChange={e => edit({ liPw: e.target.value })}
                   placeholder="••••••••"
                   style={input}
                 />
+                {app.forgotNote && (
+                  <div
+                    role="status"
+                    style={{
+                      marginTop: 10, padding: '12px 14px', borderRadius: 12,
+                      background: C.surfaceAlt, border: `1px solid ${C.line3}`,
+                      font: `500 12px/1.6 ${F.body}`, color: C.muted,
+                    }}
+                  >
+                    Password reset needs the account server, which this prototype doesn't have yet.
+                    For the demo, any password signs you in.
+                  </div>
+                )}
               </div>
             </div>
-            <SubmitBtn onClick={app.submitLogin} marginTop={24}>
-              Log in
-            </SubmitBtn>
+            <FormError msg={app.authError} />
+            <SubmitBtn marginTop={24}>Log in</SubmitBtn>
             <Switcher text="New here?" cta="Create an account" onClick={app.goSignup} />
-          </div>
+          </Form>
         )}
       </div>
     </div>
   )
 }
 
-export function Wordmark({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
+export function Wordmark({ size = 'lg', onClick }: { size?: 'lg' | 'sm'; onClick?: () => void }) {
   const box = size === 'lg' ? 34 : 30
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 30 }}>
+    <div
+      onClick={onClick}
+      role={onClick ? 'link' : undefined}
+      title={onClick ? 'Back to the home page' : undefined}
+      style={{
+        display: 'flex', alignItems: 'center', gap: 12, marginBottom: 30,
+        cursor: onClick ? 'pointer' : undefined,
+      }}
+    >
       <div
         style={{
           width: box, height: box, borderRadius: 10, background: C.ink,
@@ -210,24 +274,26 @@ export function Wordmark({ size = 'lg' }: { size?: 'lg' | 'sm' }) {
 }
 
 function SubmitBtn({
-  onClick, children, marginTop = 22,
+  children, marginTop = 22,
 }: {
-  onClick: () => void; children: React.ReactNode; marginTop?: number
+  children: React.ReactNode; marginTop?: number
 }) {
+  const [hover, setHover] = useState(false)
   return (
-    <HoverBtn
-      onClick={onClick}
-      hover={{ background: '#2c2c22' }}
+    <button
+      type="submit"
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
       style={{
         marginTop, width: '100%', display: 'flex', alignItems: 'center',
         justifyContent: 'center', gap: 11, padding: '19px 30px', borderRadius: 999,
-        border: 'none', background: C.ink, color: C.inkInv, cursor: 'pointer',
+        border: 'none', background: hover ? '#2c2c22' : C.ink, color: C.inkInv, cursor: 'pointer',
         font: `700 12px/1 ${F.body}`, letterSpacing: '.14em', textTransform: 'uppercase',
       }}
     >
       <span style={{ width: 7, height: 7, borderRadius: '50%', background: C.lime }} />
       {children}
-    </HoverBtn>
+    </button>
   )
 }
 

@@ -1,21 +1,26 @@
 import { C, F, NEG, POS, shadowSm } from '../lib/theme'
 import { HoverBtn, HoverDiv } from '../components/Hoverable'
+import { useMediaQuery } from '../lib/useMediaQuery'
 import {
-  Eyebrow, Label, LinkBtn, PrimaryBtn, Section, SelectField, Segmented,
+  BackLink, Eyebrow, Label, LinkBtn, PrimaryBtn, Section, SelectField, Segmented,
   Sentence, StatTile, TextField, Toggle,
 } from '../components/ui'
 import type { App, CondField } from '../state/useApp'
 
 export function Builder({ app }: { app: App }) {
   const S = app.state
+  // Below this the 320px compliance rail squeezes the form; stack it underneath.
+  const narrow = useMediaQuery('(max-width: 1000px)')
   return (
     <div
       style={{
         maxWidth: 1180, margin: '0 auto', display: 'grid',
-        gridTemplateColumns: 'minmax(0,1fr) 320px', gap: 26, alignItems: 'start',
+        gridTemplateColumns: narrow ? 'minmax(0,1fr)' : 'minmax(0,1fr) 320px',
+        gap: 26, alignItems: 'start',
       }}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
+        <BackLink onClick={app.goStrategies} style={{ marginBottom: -8 }}>All strategies</BackLink>
         <Header app={app} />
 
         {S.stale && (
@@ -55,7 +60,7 @@ export function Builder({ app }: { app: App }) {
         {app.hasBT && <BacktestResults app={app} />}
       </div>
 
-      <ComplianceRail app={app} />
+      <ComplianceRail app={app} sticky={!narrow} />
     </div>
   )
 }
@@ -148,7 +153,7 @@ function Conditions({ app }: { app: App }) {
       </div>
 
       <div style={{ marginBottom: 22 }}>
-        <Segmented items={app.entryModeOpts} pad="11px 18px" letterSpacing=".04em" />
+        <Segmented items={app.entryModeOpts} pad="11px 18px" letterSpacing=".04em" disabled={app.locked} />
       </div>
 
       {app.isImmediate ? (
@@ -168,8 +173,11 @@ function Conditions({ app }: { app: App }) {
                       key={j.label}
                       type="button"
                       onClick={j.pick}
+                      disabled={c.locked}
+                      aria-pressed={j.on}
                       style={{
-                        border: 'none', cursor: 'pointer', padding: '7px 15px', borderRadius: 999,
+                        border: 'none', cursor: c.locked ? 'not-allowed' : 'pointer',
+                        padding: '7px 15px', borderRadius: 999,
                         background: j.on ? C.ink : 'transparent',
                         color: j.on ? C.inkInv : '#8b877c',
                         font: `${j.on ? 700 : 600} 10px/1 ${F.body}`, letterSpacing: '.13em',
@@ -238,6 +246,7 @@ function Conditions({ app }: { app: App }) {
                       <Label>Stock A</Label>
                       <TextField
                         value={c.symbol} onChange={c.onSymbol} onFocus={c.focusSymbol}
+                        onBlur={c.blurSymbol(1)} ariaLabel="Stock A"
                         disabled={c.locked} placeholder="Search symbol"
                       />
                     </div>
@@ -248,6 +257,7 @@ function Conditions({ app }: { app: App }) {
                       <Label>Stock B</Label>
                       <TextField
                         value={c.symbol2} onChange={c.onSymbol2} onFocus={c.focusSymbol2}
+                        onBlur={c.blurSymbol(2)} ariaLabel="Stock B"
                         disabled={c.locked} placeholder="Search symbol"
                       />
                     </div>
@@ -256,7 +266,7 @@ function Conditions({ app }: { app: App }) {
                   <div
                     style={{
                       display: 'grid', gap: 12, alignItems: 'start',
-                      gridTemplateColumns: 'minmax(0,1.25fr) minmax(0,1fr) minmax(0,.8fr)',
+                      gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))',
                     }}
                   >
                     <div>
@@ -273,6 +283,7 @@ function Conditions({ app }: { app: App }) {
                     <Label>Stock symbol</Label>
                     <TextField
                       value={c.symbol} onChange={c.onSymbol} onFocus={c.focusSymbol}
+                      onBlur={c.blurSymbol(1)} ariaLabel={`Condition ${c.num} stock symbol`}
                       disabled={c.locked} placeholder="Search symbol"
                     />
                     <FieldError msg={c.errors.symbol} />
@@ -280,8 +291,7 @@ function Conditions({ app }: { app: App }) {
                   <div
                     style={{
                       display: 'grid', gap: 12, alignItems: 'start',
-                      gridTemplateColumns:
-                        'minmax(0,1.25fr) minmax(0,1fr) minmax(0,1.25fr) minmax(0,.8fr)',
+                      gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))',
                     }}
                   >
                     <div>
@@ -525,7 +535,7 @@ function TimeWindow({ app }: { app: App }) {
             Outside this window the strategy stays dormant.
           </div>
         </div>
-        <Toggle on={S.timeOn} onClick={app.toggleTime} />
+        <Toggle on={S.timeOn} onClick={app.toggleTime} disabled={app.locked} label="Only run during specific times" />
       </div>
 
       {S.timeOn && (
@@ -554,8 +564,10 @@ function TimeWindow({ app }: { app: App }) {
                   key={d.label}
                   type="button"
                   onClick={d.toggle}
+                  disabled={app.locked}
+                  aria-pressed={d.on}
                   style={{
-                    cursor: 'pointer', padding: '10px 13px', borderRadius: 11,
+                    cursor: app.locked ? 'not-allowed' : 'pointer', padding: '10px 13px', borderRadius: 11,
                     background: d.on ? C.ink : '#fff',
                     border: d.on ? 'none' : '1px solid rgba(20,20,15,.14)',
                     color: d.on ? C.inkInv : C.faint,
@@ -601,10 +613,15 @@ function ActionStep({ app }: { app: App }) {
         Do this
       </h2>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: 16, alignItems: 'end' }}>
+      <div
+        style={{
+          display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,auto))',
+          gap: 16, alignItems: 'end',
+        }}
+      >
         <div>
           <Label>Order side</Label>
-          <Segmented items={app.sideOpts} />
+          <Segmented items={app.sideOpts} disabled={app.locked} />
         </div>
         <div>
           <Label>Stock symbol · auto-filled from condition</Label>
@@ -618,7 +635,7 @@ function ActionStep({ app }: { app: App }) {
 
       <div style={{ marginTop: 22 }}>
         <Label>Position size</Label>
-        <Segmented items={app.sizeOpts} pad="11px 22px" letterSpacing=".1em" upper />
+        <Segmented items={app.sizeOpts} pad="11px 22px" letterSpacing=".1em" upper disabled={app.locked} />
 
         {app.isAuto && (
           <div
@@ -685,7 +702,7 @@ function ExitRules({ app }: { app: App }) {
       {S.exitOpen && (
         <div
           style={{
-            marginTop: 20, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16,
+            marginTop: 20, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(230px,1fr))', gap: 16,
             animation: 'fadein .2s ease',
           }}
         >
@@ -703,7 +720,7 @@ function ExitRules({ app }: { app: App }) {
                 }}
               >
                 <div style={{ font: `600 14px/1.2 ${F.body}` }}>{e.label}</div>
-                <Toggle on={e.on} onClick={e.toggle} size="sm" />
+                <Toggle on={e.on} onClick={e.toggle} size="sm" disabled={app.locked} label={e.label} />
               </div>
               {e.on ? (
                 <div
@@ -793,8 +810,10 @@ function RiskCeiling({ app }: { app: App }) {
               value={app.riskText}
               onChange={e => app.onRisk(e.target.value)}
               disabled={app.locked}
+              aria-label="Maximum risk per trade in rupees"
+              inputMode="numeric"
               style={{
-                width: 260, background: 'transparent', border: 'none', outline: 'none',
+                width: 260, maxWidth: '100%', background: 'transparent', border: 'none', outline: 'none',
                 borderBottom: '2px solid rgba(253,252,249,.25)', color: C.inkInv,
                 font: `700 86px/1 ${F.display}`, letterSpacing: '-.05em', padding: '0 0 6px',
               }}
@@ -826,8 +845,11 @@ function RiskCeiling({ app }: { app: App }) {
                 key={p.label}
                 type="button"
                 onClick={p.pick}
+                disabled={app.locked}
+                aria-pressed={p.on}
                 style={{
-                  cursor: 'pointer', padding: '11px 17px', borderRadius: 999,
+                  cursor: app.locked ? 'not-allowed' : 'pointer', opacity: app.locked && !p.on ? 0.5 : 1,
+                  padding: '11px 17px', borderRadius: 999,
                   background: p.on ? C.lime : 'transparent',
                   border: p.on ? 'none' : '1px solid rgba(253,252,249,.24)',
                   color: p.on ? C.ink : 'rgba(253,252,249,.8)',
@@ -1057,11 +1079,12 @@ function BacktestResults({ app }: { app: App }) {
   )
 }
 
-function ComplianceRail({ app }: { app: App }) {
+function ComplianceRail({ app, sticky }: { app: App; sticky: boolean }) {
   return (
     <aside
       style={{
-        display: 'flex', flexDirection: 'column', gap: 18, position: 'sticky', top: 22,
+        display: 'flex', flexDirection: 'column', gap: 18,
+        ...(sticky ? { position: 'sticky' as const, top: 22 } : null),
       }}
     >
       <div
