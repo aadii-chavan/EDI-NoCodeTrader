@@ -13,6 +13,7 @@ npm install
 npm run dev      # dev server
 npm run build    # typecheck + production build
 npm run lint
+npm test         # Vitest unit tests
 ```
 
 ## Entry point
@@ -21,10 +22,17 @@ A logged-out visitor lands on the marketing page (`src/screens/Landing.tsx`);
 signing in or registering drops them into the app on the Strategies overview,
 and a saved session means a refresh skips the landing page entirely.
 
-There is no router in this project — screens are selected by the `stage` /
-`screen` state machine in `src/state/useApp.ts`, and the landing page is a new
-`stage`, not a second routing system. Session persistence is `localStorage`
-via `src/lib/session.ts`; it is demo-only and is not authentication.
+Screens are selected by the `stage` / `screen` state machine in
+`src/state/useApp.ts`. `src/state/route.ts` mirrors that state into a hash URL
+(`#/strategies`, `#/builder`, `#/monitor`, `#/audit`, `#/settings`, `#/login`,
+`#/signup`, `#/broker`, …), so the browser's back / forward buttons, refresh and
+deep links all work, with no router dependency. Hash URLs need no server rewrite
+rules, so the build runs on any static host. A guard keeps signed-out visitors
+out of the app and sends new accounts through broker connection first.
+
+Session persistence is `localStorage` via `src/lib/session.ts`; it is demo-only
+and is not authentication. Log out from the account menu (avatar, top right),
+from Settings, or from the landing page header.
 
 ## Screens
 
@@ -46,7 +54,7 @@ query string instead (see `src/state/propsFromUrl.ts`):
 
 | Param | Effect |
 | --- | --- |
-| `?stage=landing` \| `signup` \| `login` \| `broker` \| `app` | Open on that flow. Overrides the saved session — this is how you get back to the landing page once signed in. |
+| `?stage=landing` \| `signup` \| `login` \| `broker` \| `app` | Open on that flow when the URL has no `#/…` route. Overrides the saved session; the param is dropped from the URL once the hash route takes over. |
 | `?empty=1` | Zero-data variants of Strategies / Monitor / Audit |
 | `?offline=1` | Start with the broker session down |
 | `?ghost=0` | Hide the oversized ghost numerals behind stat tiles |
