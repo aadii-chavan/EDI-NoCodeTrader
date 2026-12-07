@@ -40,3 +40,31 @@ describe('config', () => {
     expect(redact('{"access-token":"zzz","client-id": "123"}', [])).toBe('{"access-token":"***","client-id": "***"}')
   })
 })
+
+describe('mode label and API settings', async () => {
+  const { modeLabel, loadApiSettings } = await import('./config')
+
+  it('labels SIMULATED, LIVE DATA and LIVE from DHAN_ENV and DRY_RUN, failing safe', () => {
+    const label = (env: Record<string, string>) => modeLabel(loadConfig(env))
+    expect(label({})).toBe('SIMULATED')
+    expect(label({ DHAN_ENV: 'sandbox', DRY_RUN: 'false' })).toBe('SIMULATED')
+    expect(label({ DHAN_ENV: 'live', DRY_RUN: 'true' })).toBe('LIVE DATA')
+    expect(label({ DHAN_ENV: 'live', DRY_RUN: 'false' })).toBe('LIVE')
+    expect(label({ DHAN_ENV: 'live' })).toBe('SIMULATED') // DRY_RUN missing: fail safe
+    expect(label({ DHAN_ENV: 'live', DRY_RUN: 'maybe' })).toBe('SIMULATED')
+  })
+
+  it('refuses to start without NCT_API_TOKEN and binds to 127.0.0.1', () => {
+    expect(() => loadApiSettings({})).toThrow(/NCT_API_TOKEN is not set/)
+    expect(() => loadApiSettings({ NCT_API_TOKEN: '   ' })).toThrow(/NCT_API_TOKEN/)
+    expect(loadApiSettings({ NCT_API_TOKEN: 't' })).toEqual({ token: 't', port: 8787, host: '127.0.0.1' })
+    expect(loadApiSettings({ NCT_API_TOKEN: 't', PORT: '9000' }).port).toBe(9000)
+    for (const PORT of ['0', '70000', 'abc', '80.5']) expect(() => loadApiSettings({ NCT_API_TOKEN: 't', PORT })).toThrow(/PORT/)
+  })
+
+  it('prints the label but not the API token', () => {
+    const text = describeConfig(loadConfig({ DHAN_ENV: 'live', DRY_RUN: 'true', NCT_API_TOKEN: 'api-secret-zzz' }))
+    expect(text).toMatch(/Mode: LIVE DATA/)
+    expect(text).not.toContain('api-secret-zzz')
+  })
+})

@@ -41,17 +41,14 @@ const DEFAULT_CACHE_DIR = path.resolve(import.meta.dirname, '..', '.cache')
 
 type Env = Record<string, string | undefined>
 
-/** A short, printable form of a non-secret setting value. */
-const shown = (v: string) => JSON.stringify(v.length > 20 ? `${v.slice(0, 20)}…` : v)
-
 export function loadConfig(env: Env = process.env): Config {
   const warnings: string[] = []
   const rawEnv = env.DHAN_ENV?.trim().toLowerCase()
   const rawDry = env.DRY_RUN?.trim().toLowerCase()
   const envOk = rawEnv === 'live' || rawEnv === 'sandbox'
   const dryOk = rawDry === 'true' || rawDry === 'false'
-  if (!envOk) warnings.push(env.DHAN_ENV === undefined ? 'DHAN_ENV is not set' : `DHAN_ENV has an unexpected value ${shown(env.DHAN_ENV)} (expected live or sandbox)`)
-  if (!dryOk) warnings.push(env.DRY_RUN === undefined ? 'DRY_RUN is not set' : `DRY_RUN has an unexpected value ${shown(env.DRY_RUN)} (expected true or false)`)
+  if (!envOk) warnings.push(env.DHAN_ENV === undefined ? 'DHAN_ENV is not set' : 'DHAN_ENV has an unexpected value (expected live or sandbox)')
+  if (!dryOk) warnings.push(env.DRY_RUN === undefined ? 'DRY_RUN is not set' : 'DRY_RUN has an unexpected value (expected true or false)')
 
   // Fail safe: anything unexpected in either switch means sandbox + dry-run.
   const safe = !envOk || !dryOk
@@ -84,6 +81,7 @@ export function describeConfig(c: Config): string {
     `[nct] Credentials: ${vars.clientId} ${c.missing.includes(vars.clientId) ? 'MISSING' : 'set'}, ${vars.accessToken} ${c.missing.includes(vars.accessToken) ? 'MISSING' : 'set'}`,
     `[nct] Cache: ${c.cacheDir}`,
   ]
+  lines.splice(1, 0, `[nct] Mode: ${modeLabel(c)}`)
   for (const w of c.warnings) lines.push(`[nct] Warning: ${w}`)
   return lines.join('\n')
 }
@@ -96,4 +94,32 @@ export function redact(text: string, secrets: readonly string[]): string {
   let out = text
   for (const s of secrets) if (s && s.length >= 4) out = out.split(s).join('***')
   return out.replace(/(access-token|client-id|authorization)(["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1$2***')
+}
+
+export type ModeLabel = 'SIMULATED' | 'LIVE DATA' | 'LIVE'
+
+/**
+ * What the app is connected to, for display:
+ *   SIMULATED: the Dhan sandbox (simulated data and fills), whatever DRY_RUN says
+ *   LIVE DATA: real market data, dry-run on (nothing would be sent to a broker)
+ *   LIVE:      real market data with dry-run off
+ * Fail-safe config means a missing or odd DHAN_ENV / DRY_RUN is SIMULATED.
+ */
+export const modeLabel = (c: Pick<Config, 'env' | 'dryRun'>): ModeLabel =>
+  c.env === 'sandbox' ? 'SIMULATED' : c.dryRun ? 'LIVE DATA' : 'LIVE'
+
+export type ApiSettings = { token: string; port: number; host: '127.0.0.1' }
+
+/**
+ * HTTP API settings. Throws (so the server refuses to start) when
+ * NCT_API_TOKEN is unset or blank, or PORT isn't a valid port. The API only
+ * ever binds to 127.0.0.1.
+ */
+export function loadApiSettings(env: Env = process.env): ApiSettings {
+  const token = env.NCT_API_TOKEN?.trim() ?? ''
+  if (!token) throw new Error('NCT_API_TOKEN is not set: refusing to start the API without a token.')
+  const rawPort = env.PORT?.trim()
+  const port = rawPort ? Number(rawPort) : 8787
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be a whole number from 1 to 65535.')
+  return { token, port, host: '127.0.0.1' }
 }
