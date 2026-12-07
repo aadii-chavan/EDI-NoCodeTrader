@@ -1,5 +1,5 @@
-import type { SentencePart } from '../data/mock'
-import type { CompareCondition, Join, Rule, StrategyCondition } from './conditions'
+import type { CompareCondition, Join, Rule, SentencePart, StrategyCondition } from './conditions'
+import type { Strategy } from './strategy'
 
 export type Stage = 'landing' | 'app' | 'signup' | 'login' | 'broker'
 export type Screen = 'strategies' | 'builder' | 'monitor' | 'audit' | 'settings'
@@ -41,18 +41,6 @@ export type AppProps = {
   showPills: boolean
 }
 
-export type BtStat = { label: string; value: string; sign: -1 | 0 | 1 }
-export type BtTrade = {
-  date: string; pre: string; sym: string; mid: string
-  pnl: string; win: boolean; loss: boolean
-}
-export type Backtest = {
-  curve: string; area: string
-  lossX: string; lossY: string
-  trades: BtTrade[]
-  stats: BtStat[]
-}
-
 export type AppState = {
   screen: Screen
   stage: Stage
@@ -84,8 +72,16 @@ export type AppState = {
   disconnect: 'idle' | 'asking'
   deleteText: string
   allPaused: boolean
+  /** Persisted strategies (via StrategyRepo) and the one open in the builder. */
+  strategies: Strategy[]
+  selectedId: string | null
+  /** Why the last lifecycle action was refused (empty when it succeeded). */
+  notice: string
+  /** The runner's clock (epoch ms): wall-clock time, or simulated time with ?paperSpeed. */
+  now: number
+  /* Builder form for the selected strategy (see strategyForm.ts). */
   conds: CondDraft[]
-  joins: Join[]
+  join: Join
   suggest: { i: number; field: 1 | 2 } | null
   timeOn: boolean; tStart: string; tEnd: string
   days: Record<string, boolean>
@@ -97,27 +93,10 @@ export type AppState = {
   tpOn: boolean; tp: string
   slOn: boolean; sl: string
   risk: number
-  status: 'draft' | 'live'
-  algoId: string
-  btRange: string
-  bt: Backtest | null
-  stale: boolean
-  /**
-   * User-supplied strategy names, keyed by strategy id (the builder's own
-   * strategy uses BUILDER_ID). Absent or blank falls back to the auto-derived
-   * name, so the field can always be cleared.
-   */
-  names: Record<string, string>
-  /** Which strategy card is being renamed inline on the Strategies page. */
+  /** Which strategy card (by id) is being renamed inline on the Strategies page. */
   renaming: string | null
-  /** Which Live Monitor tab is selected; null falls back to the builder tab. */
+  /** Which Live Monitor tab (strategy id) is selected; null = the first one. */
   monitorId: string | null
-  /** Per-strategy pause state, keyed by tab id. Absent = use the default. */
-  pausedIds: Record<string, boolean>
-  /** Per-strategy decision-feed length, keyed by tab id. */
-  feedLens: Record<string, number>
-  tick: number
-  demo: boolean
   filters: { day: string; decision: string; symbol: string }
   density: Density
   openRow: string | null

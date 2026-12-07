@@ -1,17 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AUDIT, DAYS, FEED_LENGTH, NOTIFS, STRATS, SYMS, feedFor } from '../data/mock'
-import { inr, priceOf, rng } from '../lib/format'
+import { NOTIFS, SAMPLE_STRATEGIES } from '../data/mock'
+import { INSTRUMENTS } from '../data/instruments'
+import { inr, priceOf } from '../lib/format'
 import { clearSession, loadSession, nameFromEmail, saveSession } from '../lib/session'
-import { makeBacktest } from './backtest'
+import { MARKET_OPEN_MIN, istDayStart, istParts, istTime, isTradingDay, previousTradingDay } from '../engine/market'
+import { buildReport, createPaperRun, requiredDays, stepPaperRun } from '../engine/paper'
+import type { PaperEvent, PaperRun } from '../engine/types'
 import {
-  COMPARATOR_HINT, INDICATORS, TIMEFRAMES, comparatorSpec, conditionsSentence, defaultCondition,
-  indicatorSpec, rightIndicatorsFor, timeframePhrase, triggerLabel, valueKindOf,
+  COMPARATOR_HINT, INDICATORS, TIMEFRAMES, comparatorSpec, defaultCondition, indicatorSpec,
+  rightIndicatorsFor, valueKindOf,
 } from './conditions'
 import type { Comparator, Join, Operand, Timeframe } from './conditions'
 import {
   comparatorOptions, draftIssues, draftOf, fieldText, pickCompare, pickComparator, pickLeft,
   pickLine, pickRight, pickTimeframe, setNumber, setSymbol,
 } from './condEdit'
+import { canActivate, canStartPaper, isLocked, transition } from './lifecycle'
+import type { LifecycleAction } from './lifecycle'
+import { createStrategy, defaultSpec, displayName, renameStrategy, specHash, strategySentence, updateSpec } from './strategy'
+import type { Strategy } from './strategy'
+import { hasStoredStrategies, localStrategyRepo, memoryStrategyRepo } from './strategyStore'
+import type { StrategyRepo } from './strategyStore'
+import { errorsOf, validateSpec, warningsOf } from './strategyValidate'
+import { FORM_DAYS, formFromSpec, specFromForm } from './strategyForm'
+import { readPaperSpeed } from './paperClock'
+import { FEED, newAlgoId, usePaperRunner } from './usePaperRunner'
 import { SCREEN_LABEL, guardRoute, hashToRoute, routeToHash, titleFor } from './route'
 import type { Route } from './route'
 import type { AppProps, AppState, CondDraft, Pill, Screen } from './types'
@@ -19,24 +32,86 @@ import type { AppProps, AppState, CondDraft, Pill, Screen } from './types'
 /** Good enough for a demo form: something@something.something */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-/** Cadence of the simulated market clock. */
-const TICK_MS = 1400
+/** Persisted strategies are written at most this often while runs tick. */
+const SAVE_MS = 3000
+/** Decision-feed entries shown on the Live Monitor. */
+const FEED_SHOWN = 40
 
-/** Tab id for the strategy currently open in the builder. */
-export const BUILDER_ID = 'builder'
 
-/** How many feed entries a strategy shows before the clock extends it. */
-const FEED_START = 6
+const newId = () => `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 
-/**
- * A strategy's pause state before the user touches it: sample strategies follow
- * their own status, and "Deactivate all" in Settings pauses everything.
- */
-function defaultPaused(id: string, s: AppState): boolean {
-  if (id === BUILDER_ID) return s.allPaused
-  const t = STRATS.find(x => x.name === id)
-  if (!t) return false
-  return s.allPaused || t.status === 'Paused'
+const IST_TIME: Intl.DateTimeFormatOptions = { hour12: false, timeZone: 'Asia/Kolkata' }
+const istClock = (t: number) => new Date(t).toLocaleTimeString('en-IN', IST_TIME)
+const istDay = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'Asia/Kolkata' })
+
+/** Live/paused samples get a live run from the latest session that has started, so the monitor has history. */
+function seedSamples(now: number): Strategy[] {
+  const day = isTradingDay(now) && istParts(now).minutes >= MARKET_OPEN_MIN ? now : previousTradingDay(now)
+  const start = istTime(day, MARKET_OPEN_MIN)
+  return SAMPLE_STRATEGIES.map(s => {
+    const base = { ...structuredClone(s), createdAt: now, updatedAt: now }
+    if (s.status !== 'live' && s.status !== 'paused') return base
+    const run = createPaperRun(specHash(s.spec), start, { mode: 'live' })
+    return { ...base, live: stepPaperRun(run, s.spec, FEED, now, { algoId: s.algoId }).run }
+  })
+}
+
+function loadStrategies(repo: StrategyRepo, empty: boolean, now: number): Strategy[] {
+  if (empty) return []
+  if (!hasStoredStrategies()) return seedSamples(now)
+  return repo.list()
+}
+
+const selectedOf = (s: AppState) => s.strategies.find(x => x.id === s.selectedId) ?? null
+/** The builder form is editable only for drafts. */
+const formLocked = (s: AppState) => selectedOf(s)?.status !== 'draft'
+
+/** Applies a form patch and writes the resulting spec to the selected draft. */
+function withSpec(s: AppState, patch: Partial<AppState>): AppState {
+  const next = { ...s, ...patch }
+  const st = selectedOf(next)
+  if (!st) return next
+  const updated = updateSpec(st, specFromForm(next, st.spec), Date.now())
+  return updated === st ? next : { ...next, strategies: next.strategies.map(x => (x.id === st.id ? updated : x)) }
+}
+
+/** Loads a strategy's own spec into the builder form. */
+function openStrategy(s: AppState, id: string): Partial<AppState> {
+  const st = s.strategies.find(x => x.id === id)
+  if (!st) return {}
+  return { selectedId: id, ...formFromSpec(st.spec), suggest: null, notice: '' }
+}
+
+function newDraft(s: AppState): Partial<AppState> {
+  const st = createStrategy({ id: newId(), spec: defaultSpec(), now: Date.now() })
+  const strategies = s.strategies.concat(st)
+  return { strategies, ...openStrategy({ ...s, strategies }, st.id) }
+}
+
+/** The builder always shows a strategy: the selected one, else the latest draft, else a new draft. */
+function ensureSelected(s: AppState): Partial<AppState> {
+  if (selectedOf(s)) return {}
+  const recent = s.strategies
+    .filter(x => x.status === 'draft' || x.status === 'paper_running' || x.status === 'paper_complete')
+    .sort((a, b) => b.updatedAt - a.updatedAt)[0]
+  return recent ? openStrategy(s, recent.id) : newDraft(s)
+}
+
+
+/** The run a strategy is showing: its live run once activated, otherwise its paper run. */
+const runOf = (st: Strategy): PaperRun | null =>
+  st.status === 'live' || st.status === 'paused' ? st.live : st.paper
+
+const runPnl = (run: PaperRun | null) => (run ? run.trades.reduce((a, t) => a + t.netPnl, 0) : 0)
+
+/** Latest traded price at `now` (last close when the market is shut). */
+function lastPrice(sym: string, now: number): number {
+  return FEED.getQuote(sym, now) ?? FEED.getBars(sym, '1m', 1, now)[0]?.c ?? priceOf(sym)
+}
+
+const EVENT_TAG: Record<PaperEvent['kind'], string> = {
+  scan: 'Scan', signal: 'Signal', validation: 'Validation', sizing: 'Sizing', compliance: 'Compliance',
+  fill: 'Order', exit: 'Exit', reject: 'Rejected', session: 'Market', complete: 'Complete',
 }
 
 /** Left-operand option that turns condition 1 into a two-stock comparison. */
@@ -52,12 +127,6 @@ export type CondField = {
   prefix: string
   hint: string
   onChange: (v: string) => void
-}
-
-/** '+₹4,180' / '−₹382' -> 4180 / -382 */
-function parsePnl(text: string, up: boolean): number {
-  const n = parseInt(text.replace(/[^0-9]/g, ''), 10) || 0
-  return up ? n : -n
 }
 
 export const DEFAULT_PROPS: AppProps = {
@@ -84,23 +153,11 @@ const INITIAL: AppState = {
   connLost: null,
   prefs: { exec: true, reject: true, pause: true },
   disconnect: 'idle', deleteText: '', allPaused: false,
-  conds: [draftOf({
-    kind: 'rule', symbol: 'RELIANCE', timeframe: '1D',
-    left: { kind: 'indicator', indicator: 'price', params: {} },
-    comparator: 'crosses_above',
-    right: { kind: 'value', value: 2850 },
-  })],
-  joins: [],
+  ...formFromSpec(defaultSpec()),
   suggest: null,
-  timeOn: false, tStart: '09:20', tEnd: '15:10',
-  days: { Mon: true, Tue: true, Wed: true, Thu: true, Fri: true },
-  side: 'BUY', actionSymbol: 'RELIANCE', sizing: 'auto', qty: '25',
-  exitOpen: false, tpOn: true, tp: '4', slOn: true, sl: '2',
-  risk: 5000,
-  status: 'draft', algoId: '',
-  btRange: '3 months', bt: null, stale: false,
-  names: {}, renaming: null,
-  monitorId: null, pausedIds: {}, feedLens: {}, tick: 0, demo: false,
+  strategies: [], selectedId: null, notice: '', now: 0,
+  renaming: null,
+  monitorId: null,
   filters: { day: 'All dates', decision: 'All', symbol: 'All' },
   density: 'list', openRow: null, exported: false,
 }
@@ -122,10 +179,15 @@ const CLOSE_OVERLAYS: Partial<AppState> = {
  * wins; then an explicit `?stage=` (a debug override, applied unguarded); then
  * the saved session decides between the landing page and the app.
  */
-function initialState(propsIn: Partial<AppProps>): AppState {
+function initialState(propsIn: Partial<AppProps>, strategies: Strategy[], now: number): AppState {
+  const s0 = initialRoute(propsIn, { ...INITIAL, strategies, now })
+  return s0.screen === 'builder' && s0.stage === 'app' ? { ...s0, ...ensureSelected(s0) } : s0
+}
+
+function initialRoute(propsIn: Partial<AppProps>, base: AppState): AppState {
   const session = loadSession()
   const s: AppState = {
-    ...INITIAL,
+    ...base,
     signedIn: !!session || propsIn.startStage === 'app' || propsIn.startStage === 'broker',
     brokerLinked: session ? session.broker !== null : propsIn.startStage !== 'broker',
     profileName: session?.name || INITIAL.profileName,
@@ -148,42 +210,65 @@ function urlWithHash(hash: string): string {
 
 export function useApp(propsIn: Partial<AppProps> = {}) {
   const props = { ...DEFAULT_PROPS, ...propsIn }
-  const [S, setRaw] = useState<AppState>(() => initialState(propsIn))
+  const empty = props.emptyState === true
+  // The zero-data variant (?empty=1) keeps strategies in memory only.
+  const [repo] = useState<StrategyRepo>(() => (empty ? memoryStrategyRepo() : localStrategyRepo()))
+  const [S, setRaw] = useState<AppState>(() => {
+    const real = Date.now()
+    const strategies = loadStrategies(repo, empty, real)
+    // With ?paperSpeed the simulated clock may already be ahead of real time.
+    const fast = readPaperSpeed(window.location.search, import.meta.env.DEV) > 1
+    const ahead = fast ? Math.max(real, ...strategies.map(x => runOf(x)?.cursor ?? 0)) : real
+    return initialState(propsIn, strategies, ahead)
+  })
   // Leaving a form that shouldn't be revisited with Back (log in, sign up, the
   // broker hand-off) replaces its history entry instead of pushing a new one.
   const replaceNext = useRef(true)
-  // Captured once at mount; render derives every timestamp from this + `tick`,
-  // so rendering never reads the wall clock.
-  const [mountedAt] = useState(() => Date.now())
 
   const set = useCallback((patch: Patch) => {
     setRaw(s => ({ ...s, ...(typeof patch === 'function' ? patch(s) : patch) }))
   }, [])
 
-  /** Any builder edit invalidates an existing backtest. */
-  const touch = useCallback(
-    // A live strategy is locked: every builder edit is ignored until "Edit Strategy".
-    (patch: Partial<AppState>) => set(s => (s.status === 'live' ? {} : { ...patch, stale: !!s.bt })),
-    [set],
-  )
-
-  // Drives the live feed and the oscillating P&L on the monitor screen.
-  useEffect(() => {
-    const t = setInterval(() => {
-      setRaw(s => {
-        const next: Partial<AppState> = { tick: s.tick + 1 }
-        // Only the strategy the user is watching advances its feed.
-        const id = s.monitorId ?? BUILDER_ID
-        const paused = s.pausedIds[id] ?? defaultPaused(id, s)
-        if (s.screen === 'monitor' && !paused && s.tick % 3 === 2) {
-          const len = s.feedLens[id] ?? FEED_START
-          next.feedLens = { ...s.feedLens, [id]: Math.min(FEED_LENGTH, len + 1) }
-        }
-        return { ...s, ...next }
-      })
-    }, TICK_MS)
-    return () => clearInterval(t)
+  /** A builder edit: ignored unless the selected strategy is a draft; otherwise also updates its spec. */
+  const editForm = useCallback((fn: (s: AppState) => Partial<AppState>) => {
+    setRaw(s => (formLocked(s) ? s : withSpec(s, fn(s))))
   }, [])
+  const touch = useCallback((patch: Partial<AppState>) => editForm(() => patch), [editForm])
+
+  /** Runs a lifecycle action on a strategy; a refused action leaves its reason in `notice`. */
+  const act = useCallback((id: string | null, action: LifecycleAction) => {
+    setRaw(s => {
+      const st = s.strategies.find(x => x.id === id)
+      if (!st) return s
+      const r = transition(st, action, { now: s.now, instruments: INSTRUMENTS, newAlgoId })
+      if (!r.ok) return { ...s, notice: r.reason }
+      return { ...s, notice: '', strategies: s.strategies.map(x => (x.id === st.id ? r.strategy : x)) }
+    })
+  }, [])
+
+  // usePaperRunner: advances running paper and live strategies on the (possibly sped-up) clock.
+  const brokerDownProp = props.connectionLost === true
+  usePaperRunner(setRaw, brokerDownProp)
+
+  // Persist strategies, throttled while runs tick; flushed when the page is hidden.
+  const latest = useRef(S.strategies)
+  const saveTimer = useRef<number | null>(null)
+  useEffect(() => {
+    latest.current = S.strategies
+    if (saveTimer.current !== null) return
+    saveTimer.current = window.setTimeout(() => {
+      saveTimer.current = null
+      repo.replaceAll(latest.current)
+    }, SAVE_MS)
+  }, [S.strategies, repo])
+  useEffect(() => {
+    const flush = () => repo.replaceAll(latest.current)
+    window.addEventListener('pagehide', flush)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      flush()
+    }
+  }, [repo])
 
   /* ── URL sync: each page gets its own history entry ── */
   const route = routeOf(S)
@@ -216,7 +301,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
         const target: Route = r
           ? { ...routeOf(s), ...r }
           : { ...routeOf(s), stage: s.signedIn ? 'app' : 'landing' }
-        return { ...s, ...CLOSE_OVERLAYS, ...guardRoute(target, accessOf(s)) }
+        const next = { ...s, ...CLOSE_OVERLAYS, ...guardRoute(target, accessOf(s)) }
+        return next.stage === 'app' && next.screen === 'builder' ? { ...next, ...ensureSelected(next) } : next
       })
       window.scrollTo(0, 0)
     }
@@ -243,6 +329,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
         stage: 'app' as const,
         // Settings is reached from anywhere, so remember where to go back to.
         backTo: scr === 'settings' && s.screen !== 'settings' ? s.screen : s.backTo,
+        ...(scr === 'builder' ? ensureSelected(s) : null),
       })),
     [set],
   )
@@ -250,25 +337,26 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
   /** Ends the demo session and returns to the landing page with a clean slate. */
   const signOut = useCallback((stage: 'landing' | 'signup') => {
     clearSession()
-    setRaw(s => ({ ...INITIAL, stage, tick: s.tick }))
+    // Strategies belong to this browser's store, not the session, so they stay.
+    setRaw(s => ({ ...INITIAL, stage, strategies: s.strategies, now: s.now }))
   }, [])
 
-  /** Applies an edit to condition i; any edit marks an existing backtest stale. */
+  /** Applies an edit to condition i (drafts only). */
   const setDraft = useCallback(
     (i: number, edit: (d: CondDraft) => CondDraft) => {
-      set(s => {
-        if (s.status === 'live') return {}
+      editForm(s => {
         const conds = s.conds.map((d, k) => (k === i ? edit(d) : d))
-        const out: Partial<AppState> = { conds, stale: !!s.bt, suggest: null }
+        const out: Partial<AppState> = { conds, suggest: null }
         const sym = conds[0]?.cond.symbol
         if (i === 0 && sym && sym !== s.conds[0]?.cond.symbol) out.actionSymbol = sym
         return out
       })
     },
-    [set],
+    [editForm],
   )
 
-  const locked = S.status === 'live'
+  const sel = selectedOf(S)
+  const locked = formLocked(S)
   const pills = props.showPills !== false
   const ghost = props.ghostDecor !== false
 
@@ -352,8 +440,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     const typed = q ? (q.field === 2 && c.kind === 'compare' ? c.symbol2 : c.symbol) : ''
     const needle = String(typed).toLowerCase()
     const matches = q
-      ? SYMS.filter(
-          x => x.s.toLowerCase().indexOf(needle) === 0 || x.n.toLowerCase().indexOf(needle) >= 0,
+      ? INSTRUMENTS.filter(
+          x => x.symbol.toLowerCase().indexOf(needle) === 0 || x.name.toLowerCase().indexOf(needle) >= 0,
         )
       : []
     const suggestField = q ? q.field : 1
@@ -368,16 +456,11 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
         symbol: err('symbol'), symbol2: err('symbol2'), left: err('left'),
         comparator: err('comparator'), right: err('right'), timeframe: err('timeframe'),
       },
+      // One join for the whole strategy: every join control shows and sets the same value.
       joinOpts: (['AND', 'OR'] as Join[]).map(j => ({
         label: j,
-        on: (S.joins[i - 1] || 'AND') === j,
-        pick: () =>
-          set(s => {
-            if (s.status === 'live') return {}
-            const joins = s.joins.slice()
-            joins[i - 1] = j
-            return { joins, stale: !!s.bt }
-          }),
+        on: S.join === j,
+        pick: () => touch({ join: j }),
       })),
 
       /* left operand */
@@ -429,17 +512,15 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
 
       /* symbol search */
       onSymbol: (v: string) =>
-        set(s => s.status === 'live' ? {} : ({
+        editForm(s => ({
           conds: s.conds.map((x, k) => (k === i ? setSymbol(x, 1, v) : x)),
           suggest: { i, field: 1 as const },
-          stale: !!s.bt,
           actionSymbol: i === 0 ? v : s.actionSymbol,
         })),
       onSymbol2: (v: string) =>
-        set(s => s.status === 'live' ? {} : ({
+        editForm(s => ({
           conds: s.conds.map((x, k) => (k === i ? setSymbol(x, 2, v) : x)),
           suggest: { i, field: 2 as const },
-          stale: !!s.bt,
         })),
       focusSymbol: () => set({ suggest: { i, field: 1 } }),
       focusSymbol2: () => set({ suggest: { i, field: 2 } }),
@@ -453,102 +534,121 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       showSuggest: !!q && !locked,
       noMatch: !!q && matches.length === 0,
       suggestions: matches.map(x => ({
-        sym: x.s,
-        name: x.n,
-        ltp: x.p.toLocaleString('en-IN'),
-        pick: () => setDraft(i, y => setSymbol(y, suggestField, x.s)),
+        sym: x.symbol,
+        name: x.name,
+        ltp: x.refPrice.toLocaleString('en-IN'),
+        pick: () => setDraft(i, y => setSymbol(y, suggestField, x.symbol)),
       })),
       remove: () =>
-        set(s => s.status === 'live' ? {} : ({
+        editForm(s => ({
           conds: s.conds.filter((_, k) => k !== i),
-          // joins[k] sits between condition k and k+1, so drop the one before i.
-          joins: s.joins.filter((_, k) => k !== i - 1),
-          stale: !!s.bt,
           suggest: null,
         })),
     }
   })
 
+  /* ── the selected strategy: spec, validation, lifecycle ── */
+  const spec = useMemo(() => specFromForm(S, sel?.spec ?? defaultSpec()), [S, sel])
+  const issues = useMemo(() => validateSpec(spec, INSTRUMENTS), [spec])
+  const specErrors = errorsOf(issues)
+  const specWarnings = warningsOf(issues)
+  const strategyStatus = sel?.status ?? 'draft'
+  const startCheck = sel ? canStartPaper(sel, INSTRUMENTS) : { ok: false, reason: 'No strategy selected.' }
+  // Half-typed numbers in condition cards are not in the spec yet, so they block a run too.
+  const canStart = startCheck.ok && condsValid
+  const activateCheck = sel ? canActivate(sel, INSTRUMENTS) : { ok: false, reason: '' }
+  const paper = sel?.paper ?? null
+  const specChanged = !!paper && paper.specHash !== specHash(spec)
+  const paperProgress = paper
+    ? {
+        status: paper.status,
+        daysDone: paper.tradingDaysCompleted,
+        daysNeeded: requiredDays(paper),
+        checks: paper.checks,
+        signals: paper.signals,
+        trades: paper.trades.length,
+        text: `Paper run ${paper.status === 'complete' ? 'complete' : 'in progress'}: `
+          + `day ${paper.tradingDaysCompleted} of ${requiredDays(paper)} · ${paper.checks} checks · `
+          + `${paper.signals} signals · ${paper.rejections} rejections · ${paper.trades.length} trades`
+          + (paper.position ? ` · holding ${paper.position.qty} × ${paper.position.symbol}` : ''),
+      }
+    : null
+  const paperReport = paper && paper.status === 'complete' ? buildReport(paper) : null
+
   /* ── plain-English preview sentence ── */
-  const previewParts: Pill[] = useMemo(() => {
-    const parts: Pill[] = []
-    const push = (t: string, isPill: boolean) =>
-      parts.push({ t, pill: !!(isPill && pills), text: !(isPill && pills) })
+  const previewParts: Pill[] = useMemo(
+    () => strategySentence(spec).map(p => ({ t: p.t, pill: p.pill && pills, text: !(p.pill && pills) })),
+    [spec, pills],
+  )
 
-    push('When ', false)
-    conditionsSentence(S.conds.map(d => d.cond), S.joins).forEach(p => push(p.t, p.pill))
-    if (S.timeOn) {
-      push(' between ', false)
-      push(S.tStart + '–' + S.tEnd, true)
-      push(' on ' + DAYS.filter(d => S.days[d]).join(', '), false)
-    }
-    push(', ', false)
-    push(S.side === 'BUY' ? 'buy' : 'sell', true)
-    push(' ', false)
-    push(S.sizing === 'auto' ? 'a volatility-adjusted quantity' : S.qty + ' shares', true)
-    push(' of ', false)
-    push(S.actionSymbol || '—', true)
-    push(', risking no more than ', false)
-    push(inr(S.risk), true)
-    push(' on the trade', false)
-    if (S.exitOpen && (S.tpOn || S.slOn)) {
-      push('. Exit at ', false)
-      if (S.tpOn) push('+' + S.tp + '% profit', true)
-      if (S.tpOn && S.slOn) push(' or ', false)
-      if (S.slOn) push('−' + S.sl + '% loss', true)
-    }
-    push('.', false)
-    return parts
-  }, [S.conds, S.joins, S.timeOn, S.tStart, S.tEnd, S.days, S.side, S.sizing, S.qty,
-      S.actionSymbol, S.risk, S.exitOpen, S.tpOn, S.tp, S.slOn, S.sl, pills])
-
-  /* ── backtest view ── */
-  const bt = S.bt
-  const btStats = bt
-    ? bt.stats.map(s => ({
-        label: s.label,
-        value: s.value,
-        pos: s.sign === 1,
-        neg: s.sign === -1,
-        neutral: s.sign === 0,
-        ghost,
-        ghostChar: String(s.value).replace(/[^0-9]/g, '').charAt(0) || '0',
-      }))
-    : []
-
-  /* ── intraday chart (monitor), seeded per symbol so each tab differs ── */
-  const intraday = useCallback((sym: string) => {
-    const seed = 97 + sym.split('').reduce((a, ch) => a + ch.charCodeAt(0), 0)
-    const r2 = rng(seed)
-    let px = priceOf(sym)
-    const dpts: number[] = []
-    for (let i = 0; i <= 48; i++) {
-      px += (r2() - 0.46) * (priceOf(sym) * 0.0032)
-      dpts.push(px)
-    }
-    const dmin = Math.min(...dpts)
-    const dmax = Math.max(...dpts)
-    const dxy = dpts.map((v, i) => [i * (400 / 48), 150 - ((v - dmin) / (dmax - dmin || 1)) * 130])
-    const dayCurve = dxy.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')
-    const ei = 14
+  /** Today's (or the last session's) 1-minute path as SVG points, with a marker at the run's latest entry. */
+  const intraday = (sym: string, run: PaperRun | null) => {
+    const bars = FEED.getBars(sym, '1m', 375, S.now)
+    const day = bars.length ? istDayStart(bars[bars.length - 1].t) : 0
+    const today = bars.filter(b => istDayStart(b.t) === day)
+    const step = Math.max(1, Math.ceil(today.length / 48))
+    const pts = today.filter((_, i) => i % step === 0 || i === today.length - 1)
+    const vals = pts.map(b => b.c)
+    const lo = Math.min(...vals)
+    const hi = Math.max(...vals)
+    const n = Math.max(1, pts.length - 1)
+    const xy = pts.map((b, i) => [i * (400 / n), 150 - ((b.c - lo) / (hi - lo || 1)) * 130])
+    const dayCurve = xy.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')
+    const entry = run?.position?.entryAt ?? run?.trades.at(-1)?.entryAt ?? null
+    let ei = entry === null ? -1 : pts.findIndex(b => b.t >= entry)
+    if (entry !== null && ei < 0 && istDayStart(entry) === day) ei = pts.length - 1
     return {
       dayCurve,
-      dayArea: '0,160 ' + dayCurve + ' 400,160',
-      execX: dxy[ei][0].toFixed(1),
-      execY: dxy[ei][1].toFixed(1),
+      dayArea: pts.length ? '0,160 ' + dayCurve + ' 400,160' : '',
+      execX: ei >= 0 ? xy[ei][0].toFixed(1) : '-40',
+      execY: ei >= 0 ? xy[ei][1].toFixed(1) : '-40',
     }
-  }, [])
+  }
 
-  /* ── audit ── */
+  /* ── audit: every order and rejection from paper and live runs ── */
+  type AuditRow = {
+    key: string; at: number; ts: string; day: string; sym: string; signal: string
+    decision: 'Executed' | 'Rejected'; qty: string; tag: string; order: string; rationale: string
+    mode: 'paper' | 'live'; strategy: string; algoId: string
+  }
+  const auditAll: AuditRow[] = useMemo(() => {
+    const out: AuditRow[] = []
+    for (const st of S.strategies) {
+      for (const run of [st.paper, st.live]) {
+        if (!run) continue
+        for (const e of run.events) {
+          if (e.kind !== 'fill' && e.kind !== 'exit' && e.kind !== 'reject') continue
+          const qty = /(\d+) ×/.exec(e.title)?.[1] ?? '—'
+          out.push({
+            key: `${st.id}-${run.mode}-${e.id}`,
+            at: e.at,
+            ts: `${istDay(e.at)} · ${istClock(e.at)}`,
+            day: istDay(e.at),
+            sym: st.spec.action.symbol,
+            signal: e.title,
+            decision: e.kind === 'reject' ? 'Rejected' : 'Executed',
+            qty: e.kind === 'reject' ? '—' : qty,
+            tag: e.kind === 'reject' ? (e.reason ?? 'rejected').replace(/_/g, ' ') : run.mode === 'paper' ? 'Paper · simulated fill' : 'Checks OK · simulated fill',
+            order: e.kind === 'reject' ? '' : `${run.mode === 'paper' ? 'PAPER' : 'SIM'}-${e.id}`,
+            rationale: e.detail,
+            mode: run.mode,
+            strategy: displayName(st),
+            algoId: run.mode === 'paper' ? 'n/a (paper)' : st.algoId ?? '—',
+          })
+        }
+      }
+    }
+    return out.sort((x, y) => y.at - x.at)
+  }, [S.strategies])
   const f = S.filters
-  const filtered = AUDIT.filter(
+  const filtered = auditAll.filter(
     r =>
       (f.day === 'All dates' || r.day === f.day) &&
       (f.decision === 'All' || r.decision === f.decision) &&
       (f.symbol === 'All' || r.sym === f.symbol),
   )
   const rows = filtered.map((r, i) => ({
-    ts: r.ts, sym: r.sym, signal: r.signal, qty: r.qty, tag: r.tag,
+    ts: r.ts, sym: r.sym, signal: r.signal, qty: r.qty, tag: r.tag, mode: r.mode,
     bg: i % 2 === 1 ? '#fbfaf6' : '#fffefb',
     accent: r.decision === 'Rejected' ? '#d8a596' : 'transparent',
     tsDate: r.ts.split(' · ')[0],
@@ -558,15 +658,18 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     executed: r.decision === 'Executed',
     rejected: r.decision === 'Rejected',
     rationale: r.rationale,
-    open: S.openRow === r.ts,
-    toggle: () => set(s => ({ openRow: s.openRow === r.ts ? null : r.ts })),
+    open: S.openRow === r.key,
+    toggle: () => set(s => ({ openRow: s.openRow === r.key ? null : r.key })),
     meta: [
+      { k: 'Mode', v: r.mode === 'paper' ? 'Paper run' : 'Live (simulated fills)' },
+      { k: 'Strategy', v: r.strategy },
       { k: 'Decision', v: r.decision },
-      { k: 'Compliance', v: r.tag },
-      { k: 'Broker order', v: r.order || 'none — no order sent' },
-      { k: 'Algo-ID', v: 'NCT-4471-XG' },
+      { k: 'Reason', v: r.tag },
+      { k: 'Order', v: r.order || 'none — no order sent' },
+      { k: 'Algo-ID', v: r.algoId },
     ],
   }))
+  const auditDays = Array.from(new Set(auditAll.map(r => r.day)))
 
   const mkOpts = (grp: 'day' | 'decision' | 'symbol', list: string[]) =>
     list.map(v => ({
@@ -575,151 +678,90 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       pick: () => set(s => ({ filters: { ...s.filters, [grp]: v }, openRow: null })),
     }))
 
-  /* ── live monitor: one tab per monitorable strategy ── */
-  const monitorId = S.monitorId ?? BUILDER_ID
+  /* ── live monitor: strategies with a paper or live run ── */
+  const monitorable = S.strategies.filter(st => st.status !== 'draft' && runOf(st) !== null)
+  const selectedSt = monitorable.find(m => m.id === S.monitorId) ?? monitorable[0] ?? null
+  const selRun = selectedSt ? runOf(selectedSt) : null
+  const isRunning = (st: Strategy) =>
+    st.status === 'paper_running' || (st.status === 'live' && !S.allPaused)
 
-  /** What we call a strategy when the user hasn't named it. */
-  const autoBuilderName = S.actionSymbol ? `${S.actionSymbol} strategy` : 'Untitled strategy'
-  const nameOf = (id: string, fallback: string) => S.names[id]?.trim() || fallback
-  const builderLabel = nameOf(BUILDER_ID, autoBuilderName)
+  const monitorTabs = monitorable.map(m => ({
+    id: m.id,
+    name: displayName(m),
+    sym: m.spec.action.symbol,
+    on: m.id === selectedSt?.id,
+    running: isRunning(m),
+    draft: m.status === 'paper_complete',
+    mode: m.status === 'live' || m.status === 'paused' ? 'live' as const : 'paper' as const,
+    pick: () => set({ monitorId: m.id, notifOpen: false }),
+  }))
 
-  type Monitorable = {
-    id: string
-    name: string
-    sym: string
-    qty: number
-    avgPrice: number
-    isBuilder: boolean
-    live: boolean
-    basePnl: number
-    sentence: Pill[]
-    feedCtx: Parameters<typeof feedFor>[0]
-  }
-
-  const monitorable: Monitorable[] = [
-    {
-      id: BUILDER_ID,
-      name: builderLabel,
-      sym: S.actionSymbol || 'RELIANCE',
-      qty: 18,
-      avgPrice: 2851.4,
-      isBuilder: true,
-      live: S.status === 'live',
-      basePnl: 1240,
-      sentence: previewParts,
-      feedCtx: {
-        sym: S.actionSymbol || 'RELIANCE',
-        qty: 18,
-        trigger: S.conds[0] ? triggerLabel(S.conds[0].cond) : '',
-        triggerText: 'the entry condition matched on '
-          + timeframePhrase(S.conds[0]?.cond.timeframe ?? '1D'),
-        orderId: 'NSE-8841207',
-      },
-    },
-    ...STRATS.filter(t => t.status !== 'Draft').map(t => ({
-      id: t.name,
-      name: nameOf(t.name, t.name),
-      sym: t.sym,
-      qty: t.qty,
-      avgPrice: t.avgPrice,
-      isBuilder: false,
-      live: true,
-      basePnl: parsePnl(t.pnl, t.up),
-      sentence: t.sentence.map(p => ({ t: p.t, pill: p.pill && pills, text: !(p.pill && pills) })),
-      feedCtx: {
-        sym: t.sym, qty: t.qty, trigger: t.trigger,
-        triggerText: t.triggerText, orderId: t.orderId,
-      },
-    })),
-  ]
-
-  const selected = monitorable.find(m => m.id === monitorId) ?? monitorable[0]
-  const selPaused = S.pausedIds[selected.id] ?? defaultPaused(selected.id, S)
-
-  const monitorTabs = monitorable.map(m => {
-    const paused = S.pausedIds[m.id] ?? defaultPaused(m.id, S)
-    return {
-      id: m.id,
-      name: m.name,
-      sym: m.sym,
-      on: m.id === selected.id,
-      running: !paused,
-      draft: m.isBuilder && !m.live,
-      pick: () => set({ monitorId: m.id, notifOpen: false }),
-    }
-  })
-
-  /* ── live feed for the selected strategy ── */
-  const now = mountedAt + S.tick * TICK_MS
-  const feedLen = S.feedLens[selected.id] ?? FEED_START
-  const feed = feedFor(selected.feedCtx)
-    .slice(0, feedLen)
-    .map((e, i) => ({
-      time: new Date(now - (feedLen - i) * 42000).toLocaleTimeString('en-IN', { hour12: false }),
-      tag: e.tag || 'Signal',
+  const feed = (selRun?.events ?? [])
+    .slice(-FEED_SHOWN)
+    .map(e => ({
+      time: istClock(e.at),
+      tag: EVENT_TAG[e.kind],
       title: e.title,
-      body: e.body,
+      body: e.detail,
       isReject: e.kind === 'reject',
     }))
     .reverse()
 
-  // A paused strategy holds its last known number rather than ticking.
-  const pnl = selPaused
-    ? selected.basePnl
-    : selected.basePnl + Math.round(Math.sin(S.tick / 2 + selected.qty) * 380)
-  const monReady = S.status === 'live' || S.demo || props.emptyState !== true
+  const pos = selRun?.position ?? null
+  const selSym = selectedSt?.spec.action.symbol ?? 'RELIANCE'
+  const ltp = lastPrice(selSym, S.now)
+  const unrealised = pos ? (pos.side === 'BUY' ? ltp - pos.entryPrice : pos.entryPrice - ltp) * pos.qty : 0
+  const pnl = Math.round(runPnl(selRun) + unrealised)
+  const lastScan = selRun ? [...selRun.events].reverse().find(e => e.kind === 'scan') : undefined
 
   /* ── strategies overview ── */
-  const emptyState = props.emptyState === true
-  const sparks = useMemo(
-    () =>
-      STRATS.map((t, i) => {
-        const r = rng(31 + i * 17)
-        let v = 20
-        const pts: number[] = []
-        for (let k = 0; k <= 22; k++) {
-          v += (r() - (t.up ? 0.42 : 0.56)) * 5.5
-          pts.push(v)
-        }
-        const lo = Math.min(...pts)
-        const hi = Math.max(...pts)
-        return pts
-          .map((y, k) => `${(k * (120 / 22)).toFixed(1)},${(36 - ((y - lo) / (hi - lo || 1)) * 32).toFixed(1)}`)
-          .join(' ')
-      }),
-    [],
-  )
-  const strats = STRATS.map((t, i) => {
-    const status = S.allPaused && t.status === 'Active' ? 'Paused' : t.status
+  const sparkFor = useCallback((sym: string, now: number) => {
+    const bars = FEED.getBars(sym, '15m', 23, now)
+    if (bars.length < 2) return ''
+    const lo = Math.min(...bars.map(b => b.c))
+    const hi = Math.max(...bars.map(b => b.c))
+    return bars
+      .map((b, k) => `${(k * (120 / (bars.length - 1))).toFixed(1)},${(36 - ((b.c - lo) / (hi - lo || 1)) * 32).toFixed(1)}`)
+      .join(' ')
+  }, [])
+  // Sparks only need refreshing every 15 simulated minutes.
+  const sparkClock = Math.floor(S.now / 900_000) * 900_000
+  const STATUS_TEXT: Record<Strategy['status'], string> = {
+    draft: 'Draft', paper_running: 'Paper run', paper_complete: 'Paper done', live: 'Active', paused: 'Paused',
+  }
+  const strats = S.strategies.map(st => {
+    const status = S.allPaused && st.status === 'live' ? 'paused' : st.status
+    const run = runOf(st)
+    const net = Math.round(runPnl(run))
+    const pnlLabel = st.status === 'live' || st.status === 'paused'
+      ? 'Net P&L · live, simulated fills'
+      : st.status === 'paper_running' && st.paper
+        ? `Paper run · day ${st.paper.tradingDaysCompleted} of ${requiredDays(st.paper)}`
+        : st.status === 'paper_complete' ? 'Paper run net P&L' : 'Not run yet'
     return {
-      id: t.name,
-      name: nameOf(t.name, t.name),
-      renaming: S.renaming === t.name,
-      // The field edits the raw override, not the resolved display name, so it
-      // can be cleared to fall back to the original name.
-      nameDraft: S.names[t.name] ?? '',
-      startRename: () =>
-        set(s => ({ renaming: t.name, names: { ...s.names, [t.name]: s.names[t.name] ?? t.name } })),
-      onRename: (v: string) => set(s => ({ names: { ...s.names, [t.name]: v } })),
-      commitRename: () =>
-        set(s => {
-          const names = { ...s.names }
-          if (!names[t.name]?.trim()) delete names[t.name]
-          return { renaming: null, names }
-        }),
-      pnl: t.pnl, pnlLabel: t.pnlLabel, up: t.up, down: !t.up,
-      isActive: status === 'Active', isPaused: status === 'Paused', isDraft: status === 'Draft',
-      sentence: t.sentence.map(p => ({ t: p.t, pill: p.pill && pills, text: !(p.pill && pills) })),
-      spark: sparks[i],
+      id: st.id,
+      name: displayName(st),
+      renaming: S.renaming === st.id,
+      nameDraft: st.name,
+      startRename: () => set({ renaming: st.id }),
+      onRename: (v: string) =>
+        set(s => ({ strategies: s.strategies.map(x => (x.id === st.id ? renameStrategy(x, v, Date.now()) : x)) })),
+      commitRename: () => set({ renaming: null }),
+      pnl: (net >= 0 ? '+' : '−') + inr(Math.abs(net)), pnlLabel, up: net >= 0, down: net < 0,
+      isActive: status === 'live', isPaused: status === 'paused',
+      isDraft: status !== 'live' && status !== 'paused',
+      statusLabel: STATUS_TEXT[status],
+      sentence: strategySentence(st.spec).map(p => ({ t: p.t, pill: p.pill && pills, text: !(p.pill && pills) })),
+      spark: sparkFor(st.spec.action.symbol, sparkClock),
       open: () =>
-        set({
-          screen: t.status === 'Draft' ? 'builder' : 'monitor',
-          monitorId: t.status === 'Draft' ? null : t.name,
-          demo: true,
-          notifOpen: false,
-        }),
+        set(s => (st.status === 'live' || st.status === 'paused'
+          ? { ...CLOSE_OVERLAYS, screen: 'monitor' as const, monitorId: st.id }
+          : { ...CLOSE_OVERLAYS, screen: 'builder' as const, ...openStrategy(s, st.id) })),
     }
   })
+  const liveRuns = S.strategies.filter(st => st.status === 'live' || st.status === 'paused').map(st => st.live)
+  const liveTrades = liveRuns.flatMap(r => r?.trades ?? [])
+  const liveNet = Math.round(liveTrades.reduce((a, t) => a + t.netPnl, 0))
 
   /* ── notifications ── */
   const unread = S.readAll ? 0 : NOTIFS.filter(n => n.unread).length
@@ -795,7 +837,9 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     goBuilder: go('builder'), goMonitor: go('monitor'), goAudit: go('audit'),
     goStrategies: go('strategies'),
     openBuilderInMonitor: () =>
-      set({ ...CLOSE_OVERLAYS, screen: 'monitor', monitorId: BUILDER_ID }),
+      set(s => ({ ...CLOSE_OVERLAYS, screen: 'monitor', monitorId: s.selectedId })),
+    /** "New strategy": creates a fresh draft and opens it. */
+    newStrategy: () => set(s => ({ ...CLOSE_OVERLAYS, screen: 'builder' as const, stage: 'app' as const, ...newDraft(s) })),
     /** Settings' back link: the screen the user came from. */
     backLabel: SCREEN_LABEL[S.backTo === 'settings' ? 'strategies' : S.backTo],
     goBack: go(S.backTo === 'settings' ? 'strategies' : S.backTo),
@@ -919,12 +963,16 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     connSummary,
 
     /* strategies overview */
-    strats, hasStrats: !emptyState, noStrats: emptyState,
+    strats, hasStrats: strats.length > 0, noStrats: strats.length === 0,
     activeCount: strats.filter(t => t.isActive).length,
     aggStats: [
-      { label: 'Combined P&L today', value: '+₹6,412', neutral: false, pos: true },
-      { label: 'Trades this week', value: '31', neutral: true, pos: false },
-      { label: 'Win rate this week', value: '61%', neutral: true, pos: false },
+      { label: 'Live net P&L (simulated fills)', value: (liveNet >= 0 ? '+' : '−') + inr(Math.abs(liveNet)), neutral: liveNet === 0, pos: liveNet > 0 },
+      { label: 'Live trades', value: String(liveTrades.length), neutral: true, pos: false },
+      {
+        label: 'Live win rate',
+        value: liveTrades.length ? `${Math.round((liveTrades.filter(t => t.netPnl > 0).length / liveTrades.length) * 100)}%` : '—',
+        neutral: true, pos: false,
+      },
     ].map(s => ({
       ...s, ghost,
       ghostChar: String(s.value).replace(/[^0-9]/g, '').charAt(0) || '0',
@@ -944,8 +992,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     askDisconnect: () => set({ disconnect: 'asking' }),
     cancelDisconnect: () => set({ disconnect: 'idle' }),
     confirmDisconnect: () =>
-      set({ disconnect: 'idle', connLost: true, allPaused: true, pausedIds: {} }),
-    deactivateAll: () => set(s => ({ allPaused: !s.allPaused, pausedIds: {} })),
+      set({ disconnect: 'idle', connLost: true, allPaused: true }),
+    deactivateAll: () => set(s => ({ allPaused: !s.allPaused })),
     deactivateLabel: S.allPaused ? 'All deactivated' : 'Deactivate all',
     deleteArmed: S.deleteText.trim().toUpperCase() === 'DELETE',
     doDelete: () => signOut('signup'),
@@ -989,29 +1037,27 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       }),
 
     /* builder */
-    // Naming is metadata, so it deliberately does not invalidate the backtest.
-    strategyName: S.names[BUILDER_ID] ?? '',
-    strategyNamePlaceholder: autoBuilderName,
-    strategyDisplayName: builderLabel,
-    onStrategyName: (v: string) => set(s => ({ names: { ...s.names, [BUILDER_ID]: v } })),
+    // Naming is metadata: allowed in any status and not part of the spec hash.
+    strategyName: sel?.name ?? '',
+    strategyNamePlaceholder: sel ? displayName({ name: '', spec }) : 'Untitled strategy',
+    strategyDisplayName: sel ? displayName(sel) : 'Untitled strategy',
+    onStrategyName: (v: string) =>
+      set(s => ({ strategies: s.strategies.map(x => (x.id === s.selectedId ? renameStrategy(x, v, Date.now()) : x)) })),
     conds, condCount: S.conds.length,
     canAddCond: S.conds.length < 3 && !locked,
     addCond: () =>
-      set(s => s.status === 'live' || s.conds.length >= 3 ? {} : ({
+      editForm(s => s.conds.length >= 3 ? {} : ({
         conds: s.conds.concat([draftOf({
-          ...defaultCondition(s.conds[0].cond.symbol, 'rsi', priceOf(s.conds[0].cond.symbol)),
+          ...defaultCondition(s.conds[0]?.cond.symbol || s.actionSymbol, 'rsi', priceOf(s.conds[0]?.cond.symbol || s.actionSymbol)),
           right: { kind: 'value', value: 32 },
         })]),
-        joins: s.joins.concat(['AND' as const]),
-        stale: !!s.bt,
       })),
     toggleTime: () => touch({ timeOn: !S.timeOn }),
     locked,
-    dayOpts: DAYS.map(d => ({
+    dayOpts: FORM_DAYS.map(d => ({
       label: d,
       on: !!S.days[d],
-      toggle: () =>
-        set(s => (s.status === 'live' ? {} : { days: { ...s.days, [d]: !s.days[d] }, stale: !!s.bt })),
+      toggle: () => editForm(s => ({ days: { ...s.days, [d]: !s.days[d] } })),
     })),
     sideOpts: (['BUY', 'SELL'] as const).map(v => ({
       label: v, on: S.side === v, pick: () => touch({ side: v }),
@@ -1024,6 +1070,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     })),
     isAuto: S.sizing === 'auto', isFixed: S.sizing === 'fixed',
     exitBtnLabel: S.exitOpen ? '– Hide exit rules' : '+ Add exit rule',
+    // Showing or hiding the panel never changes the spec; only the toggles do.
     toggleExit: () => set(s => ({ exitOpen: !s.exitOpen })),
     exitRows: [
       {
@@ -1049,84 +1096,94 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       on: S.risk === v,
       pick: () => touch({ risk: v }),
     })),
-    riskPctNote: ((S.risk / 500000) * 100).toFixed(1) + '%',
+    riskPctNote: ((S.risk / spec.paperCapital) * 100).toFixed(1) + '%',
     compliance: [
-      { label: 'Broker account', value: 'ZR••••4471', ok: true },
+      { label: 'Broker account', value: 'ZR••••4471', ok: !connDown },
       { label: 'Static IP whitelist', value: '49.36.•••.112 · verified', ok: true },
       { label: 'Two-factor authentication', value: 'Active · TOTP', ok: true },
-      { label: 'Algo-ID', value: S.algoId || 'issued on activation', ok: !!S.algoId },
+      { label: 'Algo-ID', value: sel?.algoId || 'issued on activation (n/a in paper runs)', ok: !!sel?.algoId },
     ],
     previewParts,
-    isDraft: S.status === 'draft', isLive: S.status === 'live',
-    stateNote:
-      S.status === 'live'
-        ? 'Live. Fields are locked while the strategy is running.'
-        : 'Not saved. Nothing runs until you activate it.',
-    hasBT: !!S.bt,
-    canActivate: !!S.bt && S.status === 'draft' && !S.stale,
-    rangeOpts: ['1 month', '3 months', '6 months', '1 year'].map(v => ({
-      label: v,
-      on: S.btRange === v,
-      pick: () => set(s => ({ btRange: v, bt: makeBacktest(v, s) })),
-    })),
-    // Immediate entry ignores the conditions, so only condition mode needs them valid.
-    canRun: condsValid,
-    runBacktest: () =>
-      set(s => {
-        if (!s.conds.map(draftIssues).every(x => !Object.keys(x).length)) return {}
-        return { bt: makeBacktest(s.btRange, s), stale: false }
-      }),
-    activate: () =>
-      set({
-        status: 'live', algoId: 'NCT-4471-XG', stale: false, suggest: null,
-        monitorId: BUILDER_ID,
-      }),
-    edit: () => set({ status: 'draft' }),
-    btStats,
-    btCurve: bt?.curve ?? '', btArea: bt?.area ?? '',
-    btLossX: bt?.lossX ?? '0', btLossY: bt?.lossY ?? '0',
-    btTrades: bt?.trades ?? [],
+
+    /* lifecycle */
+    strategyStatus,
+    isDraft: strategyStatus === 'draft',
+    isPaperRunning: strategyStatus === 'paper_running',
+    isPaperComplete: strategyStatus === 'paper_complete',
+    isLive: strategyStatus === 'live',
+    isPaused: strategyStatus === 'paused',
+    isLocked: sel ? isLocked(sel) : false,
+    stateNote: {
+      draft: 'Draft. Run it on paper for 3 trading days before it can go live.',
+      paper_running: 'Paper run in progress. Fields are locked until it finishes or you stop it.',
+      paper_complete: 'Paper run complete. Review the report, then activate.',
+      live: 'Live. Fields are locked while the strategy is running.',
+      paused: 'Paused. Resume it from the Live Monitor.',
+    }[strategyStatus],
+    /** Validation of the whole strategy: errors block a paper run, warnings explain behaviour. */
+    issues: { errors: specErrors, warnings: specWarnings },
+    canStartPaper: canStart,
+    startPaperReason: canStart ? '' : !condsValid ? 'Fix the highlighted condition fields first.' : startCheck.reason,
+    startPaper: () => act(S.selectedId, { type: 'start_paper' }),
+    stopPaper: () => act(S.selectedId, { type: 'stop_paper' }),
+    canActivate: activateCheck.ok,
+    activateReason: activateCheck.reason,
+    activate: () => {
+      act(S.selectedId, { type: 'activate' })
+      set(s => (selectedOf(s)?.status === 'live' ? { monitorId: s.selectedId, suggest: null } : {}))
+    },
+    edit: () => act(S.selectedId, { type: 'edit' }),
+    /** The spec differs from the one the kept paper run tested. */
+    stale: specChanged && strategyStatus === 'draft',
+    paperProgress,
+    paperReport,
+    notice: S.notice,
 
     /* monitor */
-    monEmpty: !monReady, monLive: monReady,
-    startDemo: () => set({ demo: true }),
+    monEmpty: monitorable.length === 0, monLive: monitorable.length > 0,
+    startDemo: go('strategies'),
     monitorTabs,
     hasMultipleStrategies: monitorTabs.length > 1,
-    selectedStrategy: selected.name,
-    selectedIsBuilder: selected.isBuilder,
-    selectedIsDraft: selected.isBuilder && !selected.live,
-    running: !selPaused,
-    togglePause: () =>
-      set(s => ({
-        pausedIds: { ...s.pausedIds, [selected.id]: !(s.pausedIds[selected.id] ?? defaultPaused(selected.id, s)) },
-      })),
-    monitorSentence: selected.sentence,
-    monitorName: selected.name,
-    lastCheck: new Date(now).toLocaleTimeString('en-IN', { hour12: false }),
-    algoIdDisplay: selected.isBuilder
-      ? S.algoId || 'NCT-4471-XG (sample)'
-      : 'NCT-4471-XG',
+    selectedStrategy: selectedSt ? displayName(selectedSt) : '',
+    selectedIsBuilder: !!selectedSt,
+    selectedMode: selectedSt?.status === 'live' || selectedSt?.status === 'paused' ? 'live' : 'paper',
+    running: selectedSt ? isRunning(selectedSt) : false,
+    /** Pause/resume applies to live strategies only; a paper run is stopped from the builder. */
+    canPause: selectedSt?.status === 'live' || selectedSt?.status === 'paused',
+    togglePause: () => {
+      if (!selectedSt) return
+      if (selectedSt.status === 'live') act(selectedSt.id, { type: 'pause' })
+      else if (selectedSt.status === 'paused') act(selectedSt.id, { type: 'resume' })
+    },
+    openSelectedInBuilder: () =>
+      set(s => (selectedSt ? { ...CLOSE_OVERLAYS, screen: 'builder' as const, ...openStrategy(s, selectedSt.id) } : {})),
+    monitorSentence: selectedSt
+      ? strategySentence(selectedSt.spec).map(p => ({ t: p.t, pill: p.pill && pills, text: !(p.pill && pills) }))
+      : [],
+    monitorName: selectedSt ? displayName(selectedSt) : '',
+    lastCheck: lastScan ? istClock(lastScan.at) : '—',
+    algoIdDisplay: selectedSt?.algoId ?? 'n/a (paper)',
     feed, feedCount: feed.length,
-    posSymbol: selected.sym,
-    posQty: String(selected.qty),
-    posAvg: '₹' + selected.avgPrice.toLocaleString('en-IN', { minimumFractionDigits: 2 }),
-    posLtp: '₹' + (selected.avgPrice + pnl / selected.qty).toFixed(2),
-    pnlText: (pnl >= 0 ? '+' : '') + inr(pnl),
+    posSymbol: selSym,
+    posQty: pos ? String(pos.qty) : '0',
+    posAvg: pos ? '₹' + pos.entryPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—',
+    posLtp: '₹' + ltp.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    pnlText: (pnl >= 0 ? '+' : '−') + inr(Math.abs(pnl)),
     pnlUp: pnl >= 0, pnlDown: pnl < 0,
-    ...intraday(selected.sym),
+    ...intraday(selSym, selRun),
 
     /* audit */
-    auditEmpty: props.emptyState === true,
-    auditFull: props.emptyState !== true,
-    totalRecords: AUDIT.length, shownCount: rows.length, noRows: rows.length === 0,
+    auditEmpty: auditAll.length === 0,
+    auditFull: auditAll.length > 0,
+    totalRecords: auditAll.length, shownCount: rows.length, noRows: rows.length === 0,
     hasRows: rows.length > 0,
     cols: ['Timestamp', 'Symbol', 'Signal type', 'Decision', 'Qty', 'Compliance tag', 'Broker order ID']
       .map(l => ({ label: l, num: l === 'Qty' })),
     rows,
     filterGroups: [
-      { label: 'Date range', opts: mkOpts('day', ['All dates', '17 Sep', '16 Sep', '15 Sep', '14 Sep', '13 Sep']) },
+      { label: 'Date range', opts: mkOpts('day', ['All dates'].concat(auditDays)) },
       { label: 'Decision', opts: mkOpts('decision', ['All', 'Executed', 'Rejected']) },
-      { label: 'Stock symbol', opts: mkOpts('symbol', ['All'].concat(SYMS.map(x => x.s))) },
+      { label: 'Stock symbol', opts: mkOpts('symbol', ['All'].concat(INSTRUMENTS.map(x => x.symbol))) },
     ],
     clearFilters: () =>
       set({ filters: { day: 'All dates', decision: 'All', symbol: 'All' }, openRow: null }),
@@ -1137,9 +1194,10 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     isList: S.density === 'list', isGrid: S.density === 'grid',
     exportLabel: S.exported ? 'Exported' : 'Export CSV',
     exportCsv: () => {
-      const head = 'Timestamp,Symbol,Signal,Decision,Quantity,Compliance,BrokerOrderID\n'
+      const head = 'Timestamp,Mode,Strategy,Symbol,Event,Decision,Quantity,Reason,OrderID\n'
+      const q = (v: string) => '"' + v.replace(/"/g, '""') + '"'
       const body = filtered
-        .map(r => [r.ts, r.sym, '"' + r.signal + '"', r.decision, r.qty, '"' + r.tag + '"', r.order].join(','))
+        .map(r => [q(r.ts), r.mode, q(r.strategy), r.sym, q(r.signal), r.decision, r.qty, q(r.tag), r.order].join(','))
         .join('\n')
       const url = URL.createObjectURL(new Blob([head + body], { type: 'text/csv' }))
       const a = document.createElement('a')

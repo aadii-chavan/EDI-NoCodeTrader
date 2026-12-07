@@ -1,14 +1,13 @@
-import { C, F, NEG, POS, shadowSm } from '../lib/theme'
+import { C, F, NEG, shadowSm } from '../lib/theme'
 import { HoverBtn, HoverDiv } from '../components/Hoverable'
 import { useMediaQuery } from '../lib/useMediaQuery'
 import {
   BackLink, Eyebrow, Label, LinkBtn, PrimaryBtn, Section, SelectField, Segmented,
-  Sentence, StatTile, TextField, Toggle,
+  Sentence, TextField, Toggle,
 } from '../components/ui'
 import type { App, CondField } from '../state/useApp'
 
 export function Builder({ app }: { app: App }) {
-  const S = app.state
   // Below this the 320px compliance rail squeezes the form; stack it underneath.
   const narrow = useMediaQuery('(max-width: 1000px)')
   return (
@@ -23,7 +22,7 @@ export function Builder({ app }: { app: App }) {
         <BackLink onClick={app.goStrategies} style={{ marginBottom: -8 }}>All strategies</BackLink>
         <Header app={app} />
 
-        {S.stale && (
+        {app.stale && (
           <div
             style={{
               display: 'flex', alignItems: 'center', gap: 12, padding: '15px 20px',
@@ -38,7 +37,7 @@ export function Builder({ app }: { app: App }) {
               }}
             />
             <span style={{ font: `600 13px/1.4 ${F.body}`, color: '#6b4e07' }}>
-              Strategy changed — backtest results may be outdated. Re-run the backtest before activating.
+              Strategy changed since its paper run. Run it on paper again before activating, or restore the tested version.
             </span>
           </div>
         )}
@@ -56,8 +55,9 @@ export function Builder({ app }: { app: App }) {
           <Sentence parts={app.previewParts} fontSize="25px/1.75" />
         </Section>
 
+        <Issues app={app} />
         <Actions app={app} />
-        {app.hasBT && <BacktestResults app={app} />}
+        <PaperStatus app={app} />
       </div>
 
       <ComplianceRail app={app} sticky={!narrow} />
@@ -864,22 +864,39 @@ function RiskCeiling({ app }: { app: App }) {
   )
 }
 
+/** Validation results as plain text (styled in a later UI pass). */
+function Issues({ app }: { app: App }) {
+  const { errors, warnings } = app.issues
+  if (!errors.length && !warnings.length) return null
+  return (
+    <div style={{ font: `500 13px/1.6 ${F.body}` }}>
+      {errors.map(e => (
+        <div key={`e-${e.path}-${e.message}`} style={{ color: NEG }}>Error: {e.message}</div>
+      ))}
+      {warnings.map(w => (
+        <div key={`w-${w.path}-${w.message}`} style={{ color: C.muted }}>Note: {w.message}</div>
+      ))}
+    </div>
+  )
+}
+
 function Actions({ app }: { app: App }) {
+  const note = (text: string, color: string = C.muted) => (
+    <span style={{ font: `500 12px/1.5 ${F.body}`, color }}>{text}</span>
+  )
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
       {app.isDraft && (
-        <PrimaryBtn onClick={app.runBacktest} disabled={!app.canRun}>
-          <svg width="13" height="13" viewBox="0 0 13 13">
-            <circle cx="6.5" cy="6.5" r="6" fill="none" stroke={C.lime} strokeWidth="1.4" />
-            <circle cx="6.5" cy="6.5" r="2" fill={C.lime} />
-          </svg>
-          Run Backtest
+        <PrimaryBtn onClick={app.startPaper} disabled={!app.canStartPaper}>
+          Start paper run
         </PrimaryBtn>
       )}
-      {app.isDraft && !app.canRun && (
-        <span style={{ font: `500 12px/1.5 ${F.body}`, color: NEG }}>
-          Fix the highlighted condition fields to run a backtest.
-        </span>
+      {app.isDraft && !app.canStartPaper && note(app.startPaperReason, NEG)}
+      {app.isPaperRunning && (
+        <>
+          <PrimaryBtn onClick={app.stopPaper}>Stop paper run</PrimaryBtn>
+          <LinkBtn onClick={app.openBuilderInMonitor}>Watch in Live Monitor →</LinkBtn>
+        </>
       )}
       {app.canActivate && (
         <HoverBtn
@@ -896,167 +913,39 @@ function Actions({ app }: { app: App }) {
           Activate Strategy
         </HoverBtn>
       )}
-      {app.isLive && (
-        <>
-          <PrimaryBtn onClick={app.edit}>Edit Strategy</PrimaryBtn>
-          <LinkBtn onClick={app.openBuilderInMonitor}>Open Live Monitor →</LinkBtn>
-        </>
-      )}
+      {(app.isPaperComplete || app.isDraft) && !app.canActivate && app.paperProgress?.status === 'complete' &&
+        note(`Activation blocked: ${app.activateReason}`)}
+      {(app.isPaperComplete || app.isLive) && <PrimaryBtn onClick={app.edit}>Edit Strategy</PrimaryBtn>}
+      {app.isLive && <LinkBtn onClick={app.openBuilderInMonitor}>Open Live Monitor →</LinkBtn>}
+      {app.isPaused && note('Paused. Resume it from the Live Monitor.')}
+      {app.notice && note(app.notice, NEG)}
     </div>
   )
 }
 
-function BacktestResults({ app }: { app: App }) {
+/** Paper-run progress and report as plain text (styled in a later UI pass). */
+function PaperStatus({ app }: { app: App }) {
+  const p = app.paperProgress
+  const r = app.paperReport
+  if (!p) return null
+  const money = (n: number) => (n < 0 ? '−' : '') + '₹' + Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })
   return (
-    <Section style={{ animation: 'fadein .35s ease' }}>
-      <div
-        style={{
-          display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end',
-          justifyContent: 'space-between', gap: 18, marginBottom: 24,
-        }}
-      >
-        <div>
-          <Eyebrow style={{ marginBottom: 9 }}>Simulated</Eyebrow>
-          <h2 style={{ margin: 0, font: `600 34px/1 ${F.display}`, letterSpacing: '-.035em' }}>
-            Backtest results
-          </h2>
-        </div>
-        <div style={{ display: 'flex', gap: 4, padding: 4, borderRadius: 999, background: C.hover }}>
-          {app.rangeOpts.map(r => (
-            <button
-              key={r.label}
-              type="button"
-              onClick={r.pick}
-              style={{
-                border: 'none', cursor: 'pointer', padding: '10px 16px', borderRadius: 999,
-                background: r.on ? C.ink : 'transparent',
-                color: r.on ? C.inkInv : '#8b877c',
-                font: `${r.on ? 700 : 600} 11px/1 ${F.body}`,
-              }}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div
-        style={{
-          display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(148px,1fr))', gap: 12,
-        }}
-      >
-        {app.btStats.map(s => (
-          <StatTile
-            key={s.label}
-            value={s.value}
-            label={s.label}
-            color={s.pos ? POS : s.neg ? NEG : C.ink}
-            ghost={s.ghost}
-            ghostChar={s.ghostChar}
-          />
-        ))}
-      </div>
-
-      <div
-        style={{
-          marginTop: 22, border: `1px solid ${C.line}`, borderRadius: 20, padding: 22,
-          background: C.surfaceAlt,
-        }}
-      >
-        <div
-          style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            gap: 14, marginBottom: 14,
-          }}
-        >
-          <div style={{ font: `600 13px/1 ${F.body}`, letterSpacing: '.04em', color: C.soft }}>
-            Simulated equity curve
+    <div style={{ font: `500 13px/1.7 ${F.body}`, color: C.ink }}>
+      <div>{p.text}</div>
+      {r && (
+        <div style={{ marginTop: 8 }}>
+          <div style={{ fontWeight: 700 }}>Paper run report — {r.verdict.replace('_', ' ')}</div>
+          <div>{r.message}</div>
+          <div>
+            {r.tradingDays} trading days · {r.checks} checks · {r.signals} signals · {r.rejections} rejections ·{' '}
+            {r.trades} trades · win rate {Math.round(r.winRate * 100)}% · net {money(r.netPnl)} after costs ·{' '}
+            avg {money(r.avgPerTrade)} per trade · max drawdown {money(r.maxDrawdown)}
+            {r.worstTrade ? ` · worst trade ${money(r.worstTrade.netPnl)}` : ''}
           </div>
-          <div
-            style={{
-              display: 'flex', alignItems: 'center', gap: 8,
-              font: `500 11px/1 ${F.body}`, color: '#8b877c',
-            }}
-          >
-            <span style={{ width: 8, height: 8, borderRadius: '50%', background: NEG }} />
-            Largest losing trade
-          </div>
+          {r.smallSample && <div style={{ color: C.muted }}>Small sample (fewer than 10 trades).</div>}
         </div>
-        <div style={{ width: '100%', overflow: 'hidden' }}>
-          <svg viewBox="0 0 640 190" width="100%" height="190" preserveAspectRatio="none">
-            <line x1="0" y1="95" x2="640" y2="95" stroke="rgba(20,20,15,.08)" strokeWidth="1" />
-            <line x1="0" y1="189" x2="640" y2="189" stroke="rgba(20,20,15,.12)" strokeWidth="1" />
-            <polyline points={app.btArea} fill="rgba(20,20,15,.05)" stroke="none" />
-            <polyline
-              points={app.btCurve} fill="none" stroke={C.ink}
-              strokeWidth="2.2" strokeLinejoin="round"
-            />
-            <circle cx={app.btLossX} cy={app.btLossY} r="6" fill={NEG} />
-            <circle
-              cx={app.btLossX} cy={app.btLossY} r="11" fill="none"
-              stroke={NEG} strokeWidth="1" opacity=".4"
-            />
-          </svg>
-        </div>
-      </div>
-
-      <div style={{ marginTop: 22 }}>
-        <Eyebrow style={{ marginBottom: 12 }}>Recent simulated trades</Eyebrow>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {app.btTrades.map((t, i) => (
-            <div
-              key={i}
-              style={{
-                display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8,
-                padding: '14px 4px', borderBottom: `1px solid ${C.line2}`,
-                font: `400 14px/1.6 ${F.body}`, color: C.soft,
-              }}
-            >
-              <span style={{ font: `500 12px/1 ${F.mono}`, color: C.faint, minWidth: 78 }}>
-                {t.date}
-              </span>
-              <span>{t.pre}</span>
-              <span
-                style={{
-                  display: 'inline-flex', padding: '2px 9px',
-                  border: '1px solid rgba(20,20,15,.22)', borderRadius: 8,
-                  font: `600 12px/1.5 ${F.mono}`,
-                }}
-              >
-                {t.sym}
-              </span>
-              <span>{t.mid}</span>
-              <span style={{ font: `700 14px/1.6 ${F.body}`, color: t.win ? POS : NEG }}>
-                {t.pnl}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div
-        style={{
-          marginTop: 22, display: 'flex', gap: 13, padding: '18px 20px', borderRadius: 16,
-          border: '1px solid rgba(20,20,15,.12)', background: 'transparent',
-        }}
-      >
-        <div
-          style={{
-            flex: 'none', width: 18, height: 18, borderRadius: '50%',
-            border: '1.4px solid #8b877c', display: 'flex', alignItems: 'center',
-            justifyContent: 'center', font: `700 11px/1 ${F.display}`, color: '#8b877c',
-            marginTop: 1,
-          }}
-        >
-          i
-        </div>
-        <div style={{ font: `500 12.5px/1.65 ${F.body}`, color: C.muted, maxWidth: 660 }}>
-          These results are simulated on historical data with modelled slippage and brokerage. They
-          are not a record of real trades and do not guarantee or indicate future performance. Live
-          results will differ.
-        </div>
-      </div>
-    </Section>
+      )}
+    </div>
   )
 }
 

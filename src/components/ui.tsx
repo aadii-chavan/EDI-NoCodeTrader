@@ -107,7 +107,7 @@ export function SelectField({
       onChange={e => onChange(e.target.value)}
       disabled={disabled}
       style={{
-        ...fieldBase, appearance: 'none', cursor: 'pointer', backgroundImage: 'none',
+        ...fieldBase, appearance: 'none', cursor: 'pointer',
         ...(disabled ? disabledField : null),
       }}
     >

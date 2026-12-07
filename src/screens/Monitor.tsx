@@ -304,7 +304,7 @@ function StrategyBar({ app }: { app: App }) {
                   animation: running ? 'blip 1.6s ease-in-out infinite' : undefined,
                 }}
               />
-              {running ? 'Active' : 'Paused'}
+              {app.selectedMode === 'paper' ? (running ? 'Paper run' : 'Paper done') : running ? 'Active' : 'Paused'}
             </span>
             <span
               style={{
@@ -332,7 +332,7 @@ function StrategyBar({ app }: { app: App }) {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-end' }}>
-          <HoverBtn
+          {app.canPause && <HoverBtn
             onClick={app.togglePause}
             hover={running ? { background: '#2c2c22' } : undefined}
             style={{
@@ -353,18 +353,23 @@ function StrategyBar({ app }: { app: App }) {
               </svg>
             )}
             {running ? 'Pause Strategy' : 'Resume Strategy'}
-          </HoverBtn>
-          {/* Only the builder's own strategy can be edited; sample strategies link to their log. */}
+          </HoverBtn>}
+          {!app.canPause && (
+            <span style={{ font: `500 12px/1.5 ${F.body}`, color: C.muted }}>
+              Paper run: simulated fills, no orders sent. Stop it from the builder.
+            </span>
+          )}
+          {/* Opens the selected strategy in the builder (read-only unless it is a draft). */}
           <button
             type="button"
-            onClick={app.selectedIsBuilder ? app.goBuilder : app.goAudit}
+            onClick={app.selectedIsBuilder ? app.openSelectedInBuilder : app.goAudit}
             style={{
               border: 'none', background: 'transparent', cursor: 'pointer', padding: '0 0 4px',
               font: `700 10px/1 ${F.body}`, letterSpacing: '.13em', textTransform: 'uppercase',
               color: C.muted, borderBottom: '1px solid rgba(20,20,15,.22)',
             }}
           >
-            {app.selectedIsBuilder ? 'Edit strategy' : 'View audit log'}
+            {app.selectedIsBuilder ? 'Open in builder' : 'View audit log'}
           </button>
         </div>
       </div>

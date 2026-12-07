@@ -151,7 +151,7 @@ function EmptyState({ app }: { app: App }) {
         </p>
         <button
           type="button"
-          onClick={app.goBuilder}
+          onClick={app.newStrategy}
           style={{
             marginTop: 28, display: 'inline-flex', alignItems: 'center', gap: 11,
             padding: '18px 30px', borderRadius: 999, border: 'none', background: C.ink,
@@ -201,7 +201,7 @@ function Header({ app }: { app: App }) {
       </div>
 
       <HoverBtn
-        onClick={app.goBuilder}
+        onClick={app.newStrategy}
         hover={{ background: '#2c2c22' }}
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 11,
@@ -279,7 +279,7 @@ function StrategyCard({ t }: { t: App['strats'][number] }) {
     ? { bg: '#eafbc9', border: '1px solid #bfe479', color: C.greenInk, dot: C.green, label: 'Active' }
     : t.isPaused
       ? { bg: C.hover, border: '1px solid rgba(20,20,15,.14)', color: C.muted, dot: C.faint, label: 'Paused' }
-      : { bg: 'transparent', border: `1px dashed ${C.line5}`, color: '#8b877c', dot: '', label: 'Draft' }
+      : { bg: 'transparent', border: `1px dashed ${C.line5}`, color: '#8b877c', dot: '', label: t.statusLabel }
 
   return (
     <HoverDiv
