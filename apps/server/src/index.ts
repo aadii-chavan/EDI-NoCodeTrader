@@ -13,8 +13,7 @@ import { paperRunOnRealData, specSymbols } from './paperRun'
 import { RunService } from './runs/service'
 import { JsonFileRunStore } from './runs/store'
 import { createOrderManager } from './orders/wiring'
-import { JsonFileLiveRunStore, LiveRunService } from './live/service'
-import { lastPrice } from './market'
+import { createLiveRunService } from './live/wiring'
 
 async function main() {
   const config = loadConfig()
@@ -45,16 +44,7 @@ async function main() {
   if (recovered) log(`[runs] marked ${recovered} unfinished run(s) from a previous start as failed`)
 
   const orders = dhan && market ? createOrderManager({ config, dhan, market, log, redact: scrub }) : null
-  const live = dhan && market && orders
-    ? new LiveRunService({
-      store: new JsonFileLiveRunStore(config.cacheDir), config, redact: scrub,
-      deps: {
-        orders, now: Date.now, log,
-        lastPrice: (symbol, now) => lastPrice(market, symbol, now),
-        tick: async symbol => (await dhan.resolve([symbol]))[0].tick,
-      },
-    })
-    : null
+  const live = dhan && market && orders ? createLiveRunService({ config, dhan, market, orders, log, redact: scrub }) : null
   // Never resume anything automatically: runs left in progress need a person.
   await live?.recover()
   const app = createApp({ config, apiToken: api.token, market, runs, orders, live, store, redact: scrub, log, logRequests: true })

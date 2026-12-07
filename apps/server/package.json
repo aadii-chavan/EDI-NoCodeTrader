@@ -10,6 +10,7 @@
     "check:data": "node --env-file-if-exists=../../.env --import tsx scripts/check-data.ts",
     "paper:real": "node --env-file-if-exists=../../.env --import tsx scripts/paper-real.ts",
     "order:test": "node --env-file-if-exists=../../.env --import tsx scripts/order-test.ts",
+    "live:start": "node --env-file-if-exists=../../.env --import tsx scripts/live-start.ts",
     "test": "vitest run",
     "typecheck": "tsc -b"
   },
