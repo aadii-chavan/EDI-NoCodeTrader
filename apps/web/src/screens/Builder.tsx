@@ -1,5 +1,4 @@
 import { C, F, NEG, shadowSm } from '../lib/theme'
-import { signedRupees } from '../lib/uiFormat'
 import { HoverBtn, HoverDiv } from '../components/Hoverable'
 import { useMediaQuery } from '../lib/useMediaQuery'
 import {
@@ -7,7 +6,8 @@ import {
   Sentence, TextField, Toggle,
 } from '../components/ui'
 import type { App, CondField } from '../state/useApp'
-import { RealPrice } from '../components/ServerPanels'
+import { RealDataRun, RealPrice } from '../components/ServerPanels'
+import { PaperReportView } from '../components/PaperReportView'
 import type { ServerLink } from '../server/useServer'
 
 export function Builder({ app, server }: { app: App; server: ServerLink }) {
@@ -62,6 +62,7 @@ export function Builder({ app, server }: { app: App; server: ServerLink }) {
         <Issues app={app} />
         <Actions app={app} />
         <PaperStatus app={app} />
+        <RealDataRun server={server} spec={app.spec} blocked={app.issues.errors.length ? app.issues.errors[0].message : null} />
       </div>
 
       <ComplianceRail app={app} sticky={!narrow} />
@@ -957,24 +958,11 @@ function PaperStatus({ app }: { app: App }) {
   const p = app.paperProgress
   const r = app.paperReport
   if (!p) return null
-  const money = signedRupees
   return (
     <div style={{ font: `500 13px/1.7 ${F.body}`, color: C.ink }}>
       <div>{p.text}</div>
       {p.status === 'running' && <div style={{ color: C.muted }}>{app.runNote}</div>}
-      {r && (
-        <div style={{ marginTop: 8 }}>
-          <div style={{ fontWeight: 700 }}>Paper run report — {r.verdict.replace('_', ' ')}</div>
-          <div>{r.message}</div>
-          <div>
-            {r.tradingDays} trading days · {r.checks} checks · {r.signals} signals · {r.rejections} rejections ·{' '}
-            {r.trades} trades · win rate {Math.round(r.winRate * 100)}% · net {money(r.netPnl)} after costs ·{' '}
-            avg {money(r.avgPerTrade)} per trade · max drawdown {money(r.maxDrawdown)}
-            {r.worstTrade ? ` · worst trade ${money(r.worstTrade.netPnl)}` : ''}
-          </div>
-          {r.smallSample && <div style={{ color: C.muted }}>Small sample (fewer than 10 trades).</div>}
-        </div>
-      )}
+      {r && <PaperReportView r={r} title="Paper run report" />}
     </div>
   )
 }
