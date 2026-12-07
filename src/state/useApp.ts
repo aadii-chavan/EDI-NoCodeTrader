@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { NOTIFS } from '../data/mock'
 import { INSTRUMENTS } from '../data/instruments'
-import { inr, priceOf } from '../lib/format'
+import { inr, priceOf, rupees, numIN } from '../lib/format'
 import { clearSession, hasBrokerAccess, loadSession, nameFromEmail, saveSession } from '../lib/session'
 import type { Session } from '../lib/session'
-import { istDayStart } from '../engine/market'
+import { isMarketOpen, istDayStart, nextMarketOpen } from '../engine/market'
 import { buildReport, requiredDays } from '../engine/paper'
 import type { PaperEvent, PaperRun } from '../engine/types'
 import {
@@ -28,6 +27,7 @@ import { FORM_DAYS, formFromSpec, parseRupees, specFromForm } from './strategyFo
 import { readPaperSpeed } from './paperClock'
 import { FEED, lifecycleCtx, usePaperRunner } from './usePaperRunner'
 import { useLedger } from './useLedger'
+import { notificationsFrom } from './notifications'
 import { EXECUTED_TYPES, ledgerCsv, orderRef } from './ledger'
 import type { LedgerEntry, LedgerType } from './ledger'
 import { SCREEN_LABEL, guardRoute, hashToRoute, routeToHash, startRoute, titleFor } from './route'
@@ -130,6 +130,15 @@ export const decisionOf = (t: LedgerType): Decision =>
 /** Shown wherever a run's progress is: there is no backend to keep runs going. */
 const RUN_NOTE = 'Paper runs advance only while the app is open.'
 
+const STATUS_TEXT: Record<Strategy['status'], string> = {
+  draft: 'Draft', paper_running: 'Paper run', paper_complete: 'Paper done', live: 'Active', paused: 'Paused',
+}
+/** A draft that still holds a paper run for an earlier version of its rules. */
+export const outdatedPaper = (st: Strategy) =>
+  st.status === 'draft' && st.paper !== null && st.paper.specHash !== specHash(st.spec)
+/** The status shown for a strategy, wherever it is listed. */
+export const statusLabelOf = (st: Strategy) => (outdatedPaper(st) ? 'Paper run (outdated)' : STATUS_TEXT[st.status])
+
 /** Left-operand option that turns condition 1 into a two-stock comparison. */
 const COMPARE_LABEL = 'Compare two stocks'
 const FIXED_VALUE = 'Fixed value'
@@ -156,7 +165,7 @@ export const DEFAULT_PROPS: AppProps = {
 const INITIAL: AppState = {
   screen: 'strategies',
   stage: 'login',
-  brokerStep: 'select', brokerPick: null, brokerName: 'Zerodha',
+  brokerStep: 'select', brokerPick: null, brokerName: 'Zerodha', brokerConnectedAt: null,
   signedIn: false, brokerLinked: false, backTo: 'strategies',
   authError: '', forgotNote: false, menuOpen: false,
   profileEditing: false, profileDraft: { name: '', email: '' },
@@ -165,7 +174,7 @@ const INITIAL: AppState = {
   suName: '', suEmail: '', suPw: '', suPw2: '',
   liEmail: '', liPw: '',
   profileName: 'Ananya Rao', profileEmail: 'ananya.rao@email.com',
-  notifOpen: false, readAll: false,
+  notifOpen: false, readAt: 0,
   connLost: null,
   prefs: { exec: true, reject: true, pause: true },
   disconnect: 'idle', deleteText: '',
@@ -206,6 +215,7 @@ const sessionOf = (s: AppState, over: Partial<Session> = {}): Session => ({
   name: s.profileName,
   email: s.profileEmail,
   broker: s.connLost === true || !s.brokerLinked ? null : s.brokerName,
+  connectedAt: s.connLost === true ? null : s.brokerConnectedAt,
   connectionLost: s.connLost === true,
   ...over,
 })
@@ -223,13 +233,14 @@ const CLOSE_OVERLAYS: Partial<AppState> = {
 function initialState(propsIn: Partial<AppProps>, session: Session | null, load: UserLoad, owner: string | null, now: number): AppState {
   const s: AppState = {
     ...INITIAL,
-    strategies: load.strategies, loadNote: load.note, owner, now,
+    strategies: load.strategies, loadNote: load.note, owner, now, readAt: now,
     signedIn: !!session,
     brokerLinked: !!session && hasBrokerAccess(session),
     connLost: session?.connectionLost ? true : null,
     profileName: session?.name || INITIAL.profileName,
     profileEmail: session?.email || INITIAL.profileEmail,
     brokerName: session?.broker || INITIAL.brokerName,
+    brokerConnectedAt: session?.connectedAt ?? null,
   }
   const fromHash = typeof window === 'undefined' ? null : hashToRoute(window.location.hash)
   return withRoute(s, startRoute(routeOf(s), accessOf(s), fromHash, propsIn.startStage))
@@ -317,7 +328,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     if (empty) return { owner: null, strategies: [], loadNote: '', selectedId: null }
     const load = loadUserStrategies(email, now)
     latest.current = { owner: email, strategies: load.strategies }
-    return { owner: email, strategies: load.strategies, loadNote: load.note, selectedId: null, monitorId: null }
+    return { owner: email, strategies: load.strategies, loadNote: load.note, selectedId: null, monitorId: null, readAt: now }
   }
 
   /* ── URL sync: each page gets its own history entry ── */
@@ -597,7 +608,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       suggestions: matches.map(x => ({
         sym: x.symbol,
         name: x.name,
-        ltp: x.refPrice.toLocaleString('en-IN'),
+        ltp: numIN(lastPrice(x.symbol, S.now), 2, 2),
         pick: () => setDraft(i, y => setSymbol(y, suggestField, x.symbol)),
       })),
       remove: () =>
@@ -658,7 +669,9 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     const entry = run?.position?.entryAt ?? run?.trades.at(-1)?.entryAt ?? null
     let ei = entry === null ? -1 : pts.findIndex(b => b.t >= entry)
     if (entry !== null && ei < 0 && istDayStart(entry) === day) ei = pts.length - 1
+    const isToday = day === istDayStart(S.now)
     return {
+      chartLabel: day ? `${isToday ? 'Today' : 'Last session'} · ${istDay(day)} · 1-minute` : 'No price data',
       dayCurve,
       dayArea: pts.length ? '0,160 ' + dayCurve + ' 400,160' : '',
       execX: ei >= 0 ? xy[ei][0].toFixed(1) : '-40',
@@ -759,6 +772,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     on: m.id === selectedSt?.id,
     running: isRunning(m),
     draft: m.status === 'paper_complete',
+    statusLabel: statusLabelOf(m),
     mode: m.status === 'live' || m.status === 'paused' ? 'live' as const : 'paper' as const,
     pick: () => set({ monitorId: m.id, notifOpen: false }),
   }))
@@ -777,8 +791,12 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
   const pos = selRun?.position ?? null
   const selSym = selectedSt?.spec.action.symbol ?? 'RELIANCE'
   const ltp = lastPrice(selSym, S.now)
+  const realised = runPnl(selRun)
   const unrealised = pos ? (pos.side === 'BUY' ? ltp - pos.entryPrice : pos.entryPrice - ltp) * pos.qty : 0
-  const pnl = Math.round(runPnl(selRun) + unrealised)
+  const pnl = Math.round(realised + unrealised)
+  const signedInr = (v: number) => (Math.round(v) >= 0 ? '+' : '−') + inr(Math.abs(Math.round(v)))
+  const marketOpen = isMarketOpen(S.now)
+  const nextOpen = nextMarketOpen(S.now)
   const lastScan = selRun ? [...selRun.events].reverse().find(e => e.kind === 'scan') : undefined
 
   const liveCount = S.strategies.filter(st => st.status === 'live').length
@@ -795,18 +813,17 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
   }, [])
   // Sparks only need refreshing every 15 simulated minutes.
   const sparkClock = Math.floor(S.now / 900_000) * 900_000
-  const STATUS_TEXT: Record<Strategy['status'], string> = {
-    draft: 'Draft', paper_running: 'Paper run', paper_complete: 'Paper done', live: 'Active', paused: 'Paused',
-  }
   const strats = S.strategies.map(st => {
     const status = st.status
+    const outdated = outdatedPaper(st)
     const run = runOf(st)
     const net = Math.round(runPnl(run))
     const pnlLabel = st.status === 'live' || st.status === 'paused'
       ? 'Net P&L · live, simulated fills'
       : st.status === 'paper_running' && st.paper
         ? `Paper run · day ${st.paper.tradingDaysCompleted} of ${requiredDays(st.paper)}`
-        : st.status === 'paper_complete' ? 'Paper run net P&L' : 'Not run yet'
+        : st.status === 'paper_complete' ? 'Paper run net P&L'
+          : outdated ? 'Paper run (outdated) net P&L' : 'Not run yet'
     return {
       id: st.id,
       name: displayName(st),
@@ -819,7 +836,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       pnl: (net >= 0 ? '+' : '−') + inr(Math.abs(net)), pnlLabel, up: net >= 0, down: net < 0,
       isActive: status === 'live', isPaused: status === 'paused',
       isDraft: status !== 'live' && status !== 'paused',
-      statusLabel: STATUS_TEXT[status],
+      statusLabel: statusLabelOf(st),
       sentence: strategySentence(st.spec).map(p => ({ t: p.t, pill: p.pill && pills, text: !(p.pill && pills) })),
       spark: sparkFor(st.spec.action.symbol, sparkClock),
       open: () =>
@@ -833,19 +850,23 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
   const liveNet = Math.round(liveTrades.reduce((a, t) => a + t.netPnl, 0))
 
   /* ── notifications ── */
-  const unread = S.readAll ? 0 : NOTIFS.filter(n => n.unread).length
-  const notifs = NOTIFS.map(n => ({
-    time: n.time, tag: n.tag, title: n.title, body: n.body,
-    unread: n.unread && !S.readAll,
-    action: !!n.action,
-    actionLabel: n.action,
-    onAction: () =>
-      set(s => ({
-        ...CLOSE_OVERLAYS,
-        connLost: false,
-        screen: (n.goTo as Screen) || s.screen,
-      })),
+  const fromLedger = notificationsFrom(ledger.ledger.entries, S.readAt)
+    .filter(n => (n.tag === 'Rejected' ? S.prefs.reject : n.tag === 'Executed' || n.tag === 'Exit' ? S.prefs.exec
+      : n.tag === 'Paused' || n.tag === 'Gap' ? S.prefs.pause : true))
+    .map(n => ({
+    key: n.key, time: `${istDay(n.at)} · ${istClock(n.at)}`, tag: n.tag, title: n.title, body: n.body,
+    unread: n.unread, action: true, actionLabel: n.goTo === 'audit' ? 'View in audit log' : 'Open monitor',
+    onAction: () => set({ ...CLOSE_OVERLAYS, screen: n.goTo }),
   }))
+  const brokerNotif = S.connLost === true && S.prefs.pause ? [{
+    key: 'broker-lost', time: 'Now', tag: 'Broker', title: 'Broker disconnected',
+    body: 'Live strategies were paused and nothing can trade until you connect a broker again.',
+    unread: true, action: true, actionLabel: 'Connect a broker',
+    onAction: () => set({ ...CLOSE_OVERLAYS, stage: 'broker', brokerStep: 'select', brokerPick: null }),
+  }] : []
+  const notifs = [...brokerNotif, ...fromLedger]
+  const unread = notifs.filter(n => n.unread).length
+  const noNotifs = notifs.length === 0
 
   /* ── signup password strength ── */
   const pw = S.suPw || ''
@@ -873,15 +894,16 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     .slice(0, 2)
     .toUpperCase()
 
+  const brokerShown = S.brokerPick || S.brokerName
+  const connectedAtText = S.brokerConnectedAt !== null
+    ? `${istDay(S.brokerConnectedAt)} · ${istClock(S.brokerConnectedAt)} IST`
+    : '—'
+  // Only what this browser knows: there is no broker API yet, so nothing else is shown as verified.
   const connSummary = [
-    {
-      label: 'Broker account',
-      value:
-        (S.brokerPick === 'Upstox' ? 'UP' : S.brokerPick === 'Fyers' ? 'FY' : 'ZR') + '••••4471',
-    },
-    { label: 'Connected at', value: '17 Sep · 09:04 IST' },
-    { label: 'Static IP whitelist', value: '49.36.•••.112 · verified' },
-    { label: 'Two-factor authentication', value: 'Active · TOTP' },
+    { label: 'Broker', value: `${brokerShown} · simulated link` },
+    { label: 'Linked at', value: S.connLost === true ? 'Disconnected' : connectedAtText },
+    { label: 'Static IP whitelist', value: 'Not checked (no broker API yet)' },
+    { label: 'Two-factor authentication', value: 'Not checked (no broker API yet)' },
   ]
 
   return {
@@ -896,7 +918,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     ] as [Screen, string][]).map(([k, l]) => ({
       label: l, active: S.screen === k, go: go(k),
     })),
-    brokerMasked: 'XXXX-4471',
+    brokerMasked: `${S.brokerName} · simulated`,
     showChrome: stage === 'app',
     isBuilder: inApp && S.screen === 'builder',
     isMonitor: inApp && S.screen === 'monitor',
@@ -935,7 +957,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     closeOverlays: () => set({ notifOpen: false, menuOpen: false }),
     notifOpen: S.notifOpen, notifs, unreadCount: unread, hasUnread: unread > 0,
     toggleNotif: () => set(s => ({ notifOpen: !s.notifOpen, menuOpen: false })),
-    markRead: () => set({ readAll: true }),
+    markRead: () => set(s => ({ readAt: s.now })),
+    noNotifs,
     connLost: connDown,
     /** Reconnecting means connecting a broker again (the broker flow). */
     reconnect: () => set({ ...CLOSE_OVERLAYS, stage: 'broker', brokerStep: 'select', brokerPick: null }),
@@ -980,10 +1003,11 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       if (error) return set({ authError: error })
       const name = nameFromEmail(email)
       // Returning users already connected a broker, so go straight to the app.
-      saveSession({ name, email, broker: S.brokerName })
+      const connectedAt = Date.now()
+      saveSession({ name, email, broker: S.brokerName, connectedAt })
       replaceNext.current = true
       set({
-        ...CLOSE_OVERLAYS, ...signedInAs(email, S.now), stage: 'app', screen: 'strategies',
+        ...CLOSE_OVERLAYS, ...signedInAs(email, S.now), stage: 'app', screen: 'strategies', brokerConnectedAt: connectedAt,
         signedIn: true, brokerLinked: true, profileName: name, profileEmail: email, liPw: '',
       })
     },
@@ -1013,11 +1037,12 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
             : ''
       if (error) return set({ authError: error })
       const broker = S.brokerPick || S.brokerName
-      saveSession({ name: S.profileName, email: S.profileEmail, broker, connectionLost: false })
+      const connectedAt = Date.now()
+      saveSession({ name: S.profileName, email: S.profileEmail, broker, connectionLost: false, connectedAt })
       // Back from "Connected" shouldn't land on the broker's login form again.
       replaceNext.current = true
       set({
-        ...CLOSE_OVERLAYS, brokerStep: 'done', brokerName: broker, brokerLinked: true,
+        ...CLOSE_OVERLAYS, brokerStep: 'done', brokerName: broker, brokerLinked: true, brokerConnectedAt: connectedAt,
         connLost: false, oPw: '', oTotp: '',
       })
     },
@@ -1047,9 +1072,9 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
 
     /* settings */
     notifPrefs: ([
-      { k: 'exec', label: 'Trade executed', note: 'Every filled order, with quantity and price.' },
-      { k: 'reject', label: 'Signal rejected', note: 'Risk-ceiling breaches, window blocks, an open position.' },
-      { k: 'pause', label: 'Strategy paused or errored', note: 'Loss limits, broker session drops, API errors.' },
+      { k: 'exec', label: 'Trade executed', note: 'Every simulated fill and exit, with quantity and price.' },
+      { k: 'reject', label: 'Signal rejected', note: 'Risk-ceiling breaches, window blocks, insufficient capital.' },
+      { k: 'pause', label: 'Strategy paused or interrupted', note: 'Pauses, app-closed gaps and a broker disconnect.' },
     ] as const).map(p => ({
       label: p.label, note: p.note, on: !!S.prefs[p.k],
       toggle: () => set(s => ({ prefs: { ...s.prefs, [p.k]: !s.prefs[p.k] } })),
@@ -1139,7 +1164,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       toggle: () => editForm(s => ({ days: { ...s.days, [d]: !s.days[d] } })),
     })),
     sideOpts: (['BUY', 'SELL'] as const).map(v => ({
-      label: v, on: S.side === v, pick: () => touch({ side: v }),
+      label: v === 'BUY' ? 'BUY' : 'SHORT-SELL (intraday)', on: S.side === v, pick: () => touch({ side: v }),
     })),
     sizeOpts: ([
       { k: 'fixed', l: 'Fixed quantity' },
@@ -1173,10 +1198,11 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       pick: () => touch({ risk: v }),
     })),
     riskPctNote: ((S.risk / spec.paperCapital) * 100).toFixed(1) + '%',
+    paperCapitalText: rupees(spec.paperCapital),
     compliance: [
-      { label: 'Broker account', value: 'ZR••••4471', ok: !connDown },
-      { label: 'Static IP whitelist', value: '49.36.•••.112 · verified', ok: true },
-      { label: 'Two-factor authentication', value: 'Active · TOTP', ok: true },
+      { label: 'Broker account', value: connDown ? 'Disconnected' : `${S.brokerName} · simulated link`, ok: !connDown },
+      { label: 'Static IP whitelist', value: 'Simulated in paper and live runs', ok: false },
+      { label: 'Two-factor authentication', value: 'Simulated in paper and live runs', ok: false },
       { label: 'Algo-ID', value: sel?.algoId || 'issued on activation (n/a in paper runs)', ok: !!sel?.algoId },
     ],
     previewParts,
@@ -1243,6 +1269,14 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     feed, feedCount: feed.length,
     posSymbol: selSym,
     posQty: pos ? String(pos.qty) : '0',
+    posSide: pos ? `${pos.side === 'BUY' ? 'Long' : 'Short'} · intraday` : 'Flat',
+    selectedStatus: selectedSt ? statusLabelOf(selectedSt) : '',
+    realisedText: signedInr(realised),
+    unrealisedText: pos ? signedInr(unrealised) : '—',
+    marketText: marketOpen
+      ? 'Market open'
+      : `Market closed · opens ${istDay(nextOpen)}, ${istClock(nextOpen)} IST`,
+    marketOpen,
     posAvg: pos ? '₹' + pos.entryPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—',
     posLtp: '₹' + ltp.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     pnlText: (pnl >= 0 ? '+' : '−') + inr(Math.abs(pnl)),

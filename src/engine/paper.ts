@@ -337,7 +337,7 @@ export function stepPaperRun(
     }
     run.position = pos
     const legs = [tp !== null ? `target ${money(pos.targetPrice as number)}` : '', sl !== null ? `stop ${money(pos.stopPrice as number)}` : ''].filter(Boolean).join(', ')
-    emit(at, 'fill', `Simulated ${side} filled — ${pos.qty} × ${sym} at ${money(px)}`,
+    emit(at, 'fill', `Simulated ${side === 'BUY' ? 'BUY' : 'short-sell'} filled — ${pos.qty} × ${sym} at ${money(px)}`,
       `Quote ${money(quote)} ${long ? '+' : '−'}0.05% slippage. Entry costs ${money(entryCosts)}. Planned worst case ${money(sz.plannedLoss)}.${legs ? ` Exits: ${legs}.` : ''} Squared off at 15:15 if still open.`, undefined, { qty: pos.qty, price: px })
   }
 

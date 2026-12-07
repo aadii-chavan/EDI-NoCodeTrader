@@ -116,7 +116,8 @@ export function strategySentence(spec: StrategySpec): SentencePart[] {
     }
     text(', ')
   }
-  const side = spec.action.side === 'BUY' ? 'buy' : 'sell'
+  // A SELL entry opens an intraday short: the position is bought back by 15:15.
+  const side = spec.action.side === 'BUY' ? 'buy' : 'short-sell (intraday)'
   pill(immediate ? side[0].toUpperCase() + side.slice(1) : side)
   text(' ')
   pill(spec.action.sizing.mode === 'auto' ? 'a volatility-adjusted quantity' : `${spec.action.sizing.qty} shares`)

@@ -267,9 +267,14 @@ function NotifPanel({ app }: { app: App }) {
       </div>
 
       <div style={{ maxHeight: 400, overflow: 'auto' }}>
+        {app.noNotifs && (
+          <div style={{ padding: '22px', font: `500 13px/1.6 ${F.body}`, color: C.muted }}>
+            No notifications yet. Fills, exits, rejections and pauses from your runs show up here.
+          </div>
+        )}
         {app.notifs.map(x => (
           <div
-            key={x.title}
+            key={x.key}
             style={{ padding: '17px 22px', borderBottom: `1px solid ${C.line2}` }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 7 }}>

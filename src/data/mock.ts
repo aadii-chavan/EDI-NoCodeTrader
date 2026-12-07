@@ -1,17 +1,11 @@
 /**
- * Seed data: the sample strategies a first visit starts with, and the demo
- * notifications. Market data comes from the engine's feed, and decision feeds
+ * Seed data: the sample strategies a first visit starts with. Market data comes from the engine's feed, and decision feeds
  * and audit rows come from paper/live runs, so none of that is stored here.
  */
 
 import { DEFAULT_PAPER_CAPITAL } from '../state/strategy'
 import type { Strategy, StrategySpec, StrategyStatus } from '../state/strategy'
 import type { StrategyCondition } from '../state/conditions'
-
-export type Notif = {
-  time: string; tag: string; title: string; body: string
-  unread: boolean; action?: string; goTo?: string
-}
 
 /** Sample strategies, in the same Strategy shape the app stores. */
 const SAMPLE_TIME = Date.UTC(2026, 8, 1, 3, 30) // 1 Sep 2026, 09:00 IST
@@ -68,11 +62,4 @@ const SAMPLE_STRATEGIES: Strategy[] = [
   }], { side: 'BUY', symbol: 'ICICI BANK', sizing: { mode: 'auto' } }, 12000),
 ]
 
-const NOTIFS: Notif[] = [
-  { time: '14:58', tag: 'Session', title: 'Broker session will expire in 15 minutes', body: 'Daily session termination is mandatory. Re-authenticate with Zerodha to keep live monitoring running past 15:15.', unread: true, action: 'Re-authenticate' },
-  { time: '14:22', tag: 'Paused', title: 'Strategy paused: RELIANCE MA Cross', body: 'Daily loss limit reached. No further orders will be placed today; the strategy resumes tomorrow only if you restart it.', unread: true, goTo: 'monitor' },
-  { time: '13:22', tag: 'Executed', title: 'New trade executed: TCS, +₹412', body: 'Bought 11 shares at ₹4,109.60 on an RSI trigger. Exit legs attached at +4% / −2%.', unread: true, goTo: 'audit' },
-  { time: '09:04', tag: 'Connected', title: 'Broker connected for today', body: 'Zerodha session authenticated at 09:04 IST. Static IP matched the whitelist.', unread: false }
-];
-
-export { NOTIFS, SAMPLE_STRATEGIES }
+export { SAMPLE_STRATEGIES }

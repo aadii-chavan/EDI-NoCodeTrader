@@ -113,9 +113,9 @@ export function BrokerSelect({ app }: { app: App }) {
             margin: '18px 0 32px', maxWidth: 560, font: `500 14px/1.7 ${F.body}`, color: C.muted,
           }}
         >
-          Orders are placed through your own broker account — we never hold your funds. You'll
-          authenticate on your broker's site, and the session ends automatically at the close of
-          each trading day.
+          In this prototype the broker link is simulated: no orders are sent and no funds are touched.
+          With the planned broker integration, orders will go through your own broker account and
+          you'll sign in on your broker's site.
         </p>
 
         <div

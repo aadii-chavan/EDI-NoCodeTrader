@@ -858,7 +858,7 @@ function RiskCeiling({ app }: { app: App }) {
             }}
           >
             At {app.riskText} per trade, a full stop-out costs roughly {app.riskPctNote} of a
-            ₹5,00,000 account.
+            {app.paperCapitalText} paper account.
           </div>
         </div>
       </div>
@@ -974,7 +974,7 @@ function ComplianceRail({ app, sticky }: { app: App; sticky: boolean }) {
           <Eyebrow>Compliance · read only</Eyebrow>
         </div>
         <div style={{ font: `500 12px/1.55 ${F.body}`, color: '#8b877c', marginBottom: 18 }}>
-          Managed by your broker. Not editable here.
+          Planned checks. Until the broker integration exists they are simulated, not verified.
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           {app.compliance.map(k => (

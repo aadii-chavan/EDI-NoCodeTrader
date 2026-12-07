@@ -126,7 +126,7 @@ function StatusDot({ t, onDark }: { t: Tab; onDark?: boolean }) {
   )
 }
 
-const statusText = (t: Tab) => (t.draft ? 'Draft' : t.running ? 'Running' : 'Paused')
+const statusText = (t: Tab) => t.statusLabel
 
 /** Dropdown for switching between the strategies being monitored. */
 function StrategyPicker({ app }: { app: App }) {
@@ -304,7 +304,7 @@ function StrategyBar({ app }: { app: App }) {
                   animation: running ? 'blip 1.6s ease-in-out infinite' : undefined,
                 }}
               />
-              {app.selectedMode === 'paper' ? (running ? 'Paper run' : 'Paper done') : running ? 'Active' : 'Paused'}
+              {app.selectedStatus}
             </span>
             <span
               style={{
@@ -321,6 +321,10 @@ function StrategyBar({ app }: { app: App }) {
             <span style={{ font: `500 12px/1 ${F.mono}`, color: '#c9c5ba' }}>·</span>
             <span style={{ font: `500 12px/1 ${F.mono}`, color: '#8b877c', whiteSpace: 'nowrap' }}>
               Algo-ID {app.algoIdDisplay}
+            </span>
+            <span style={{ font: `500 12px/1 ${F.mono}`, color: '#c9c5ba' }}>·</span>
+            <span style={{ font: `500 12px/1 ${F.mono}`, color: app.marketOpen ? '#8b877c' : '#8d3120', whiteSpace: 'nowrap' }}>
+              {app.marketText}
             </span>
           </div>
           <Sentence
@@ -515,7 +519,7 @@ function Position({ app }: { app: App }) {
               color: 'rgba(253,252,249,.55)',
             }}
           >
-            Long · intraday
+            {app.posSide}
           </span>
         </div>
         <div
@@ -532,7 +536,7 @@ function Position({ app }: { app: App }) {
             textTransform: 'uppercase', color: 'rgba(253,252,249,.5)',
           }}
         >
-          Unrealised profit / loss
+          Net P&L (run)
         </div>
         <div
           style={{
@@ -540,6 +544,8 @@ function Position({ app }: { app: App }) {
             borderTop: '1px solid rgba(253,252,249,.14)',
           }}
         >
+          {stat(app.realisedText, 'Realised')}
+          {stat(app.unrealisedText, 'Unrealised')}
           {stat(app.posQty, 'Quantity')}
           {stat(app.posAvg, 'Avg price')}
           {stat(app.posLtp, 'Last price')}
@@ -563,7 +569,7 @@ function IntradayChart({ app }: { app: App }) {
           gap: 12, marginBottom: 6,
         }}
       >
-        <div style={{ font: `600 13px/1 ${F.body}`, color: C.soft }}>Today · 1-minute</div>
+        <div style={{ font: `600 13px/1 ${F.body}`, color: C.soft }}>{app.chartLabel}</div>
         <div
           style={{
             display: 'flex', alignItems: 'center', gap: 8,

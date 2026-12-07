@@ -408,20 +408,20 @@ function SecurityPanel({ app }: { app: App }) {
             <div style={{ font: `600 14px/1.3 ${F.body}` }}>Two-factor authentication</div>
           </div>
           <div style={{ marginTop: 6, font: `500 12px/1.6 ${F.body}`, color: '#8b877c' }}>
-            Mandatory on this platform. Algo execution requires a fresh 2FA session each trading
-            day, so this cannot be switched off.
+            Arrives with the broker integration. Broker logins here are simulated, so no 2FA
+            session is checked yet.
           </div>
         </div>
         <span
           style={{
             display: 'inline-flex', alignItems: 'center', gap: 9, padding: '11px 18px',
-            borderRadius: 999, background: '#eafbc9', border: '1px solid #bfe479',
+            borderRadius: 999, background: 'rgba(20,20,15,.06)', border: '1px solid rgba(20,20,15,.14)',
             font: `700 10px/1 ${F.body}`, letterSpacing: '.13em', textTransform: 'uppercase',
-            color: C.greenInk, whiteSpace: 'nowrap',
+            color: C.muted, whiteSpace: 'nowrap',
           }}
         >
-          <span style={{ width: 6, height: 6, borderRadius: '50%', background: C.green }} />
-          Always on · verified
+          <span style={{ width: 6, height: 6, borderRadius: '50%', background: C.faint }} />
+          Not available yet
         </span>
       </Row>
     </section>
@@ -433,7 +433,7 @@ function NotificationPrefs({ app }: { app: App }) {
     <section style={panel}>
       <Eyebrow style={{ marginBottom: 8 }}>Notification preferences</Eyebrow>
       <div style={{ font: `500 12.5px/1.6 ${F.body}`, color: '#8b877c', marginBottom: 14 }}>
-        Delivered in-app and by email to {app.state.profileEmail}.
+        Shown in the notification panel. Email delivery arrives with the backend.
       </div>
       {app.notifPrefs.map(n => (
         <Row key={n.label} style={{ padding: '16px 0', borderTop: `1px solid ${C.line2}` }}>

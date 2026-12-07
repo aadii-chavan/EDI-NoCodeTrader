@@ -62,11 +62,15 @@ export type AppState = {
   pwMsg: { ok: boolean; text: string } | null
   brokerPick: string | null
   brokerName: string
+  /** When the simulated broker link was made (from the session), or null. */
+  brokerConnectedAt: number | null
   oClient: string; oPw: string; oTotp: string
   suName: string; suEmail: string; suPw: string; suPw2: string
   liEmail: string; liPw: string
   profileName: string; profileEmail: string
-  notifOpen: boolean; readAll: boolean
+  notifOpen: boolean
+  /** Notifications at or before this (simulated) time count as read. */
+  readAt: number
   connLost: boolean | null
   prefs: { exec: boolean; reject: boolean; pause: boolean }
   disconnect: 'idle' | 'asking'

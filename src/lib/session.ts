@@ -14,6 +14,8 @@ export type Session = {
    * Distinguishes "disconnected" from "never connected" (a new sign-up).
    */
   connectionLost?: boolean
+  /** When the (simulated) broker link was made, epoch ms. */
+  connectedAt?: number | null
 }
 
 /** Whether the app opens for this session: a broker is linked, or was linked and then disconnected. */
@@ -31,7 +33,8 @@ export function loadSession(): Session | null {
     // Sessions saved before `broker` existed came from a completed sign-in.
     const broker =
       typeof parsed.broker === 'string' ? parsed.broker : parsed.broker === null ? null : 'Zerodha'
-    return { name: String(parsed.name ?? ''), email: parsed.email, broker, connectionLost: parsed.connectionLost === true }
+    const connectedAt = typeof parsed.connectedAt === 'number' && Number.isFinite(parsed.connectedAt) ? parsed.connectedAt : null
+    return { name: String(parsed.name ?? ''), email: parsed.email, broker, connectionLost: parsed.connectionLost === true, connectedAt }
   } catch {
     return null
   }
