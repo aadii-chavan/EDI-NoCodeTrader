@@ -199,7 +199,7 @@ describe('sample strategies', () => {
 
   it('generate their sentences from conditions', () => {
     const text = (i: number) => STRATS[i].sentence.map(p => p.t).join('')
-    expect(text(0)).toBe('When RELIANCE price crosses above its EMA(20) on the daily chart, buy up to ₹20,000.')
+    expect(text(0)).toBe('When RELIANCE price crosses above its EMA(20) on the daily chart, buy a volatility-adjusted quantity of RELIANCE, risking no more than ₹20,000 on the trade.')
     expect(text(1)).toMatch(/^When TCS RSI\(14\) is below 32 on the 15-minute chart, /)
   })
 })

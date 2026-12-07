@@ -478,15 +478,20 @@ export function canonical<T>(v: T): T {
   return v
 }
 
-/** Stable 31-bit FNV-1a hash of the canonical JSON — same conditions, same number. */
-export function hashConditions(conds: StrategyCondition[], joins: Join[] = []): number {
-  const s = JSON.stringify(canonical({ conds, joins }))
+/** Stable 31-bit FNV-1a hash of any value's canonical JSON. Equal content, equal number. */
+export function hashJson(value: unknown): number {
+  const s = JSON.stringify(canonical(value))
   let h = 0x811c9dc5
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i)
     h = Math.imul(h, 0x01000193)
   }
   return (h >>> 0) % 2147483646 + 1
+}
+
+/** Hash of a condition list and its joins. */
+export function hashConditions(conds: StrategyCondition[], joins: Join[] = []): number {
+  return hashJson({ conds, joins })
 }
 
 /* ──────────────────────────── sentences ──────────────────────────── */

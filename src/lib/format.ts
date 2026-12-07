@@ -1,4 +1,4 @@
-import { SYMS } from '../data/mock'
+import { findInstrument } from '../data/instruments'
 
 /** Deterministic PRNG (Lehmer) so sample charts stay stable across renders. */
 export function rng(seed: number): () => number {
@@ -29,9 +29,9 @@ export function inr(n: number): string {
   return (neg ? '-₹' : '₹') + out
 }
 
+/** Reference price of a listed instrument; 1000 for anything unknown (only used for defaults). */
 export function priceOf(sym: string): number {
-  const f = SYMS.find(x => x.s === sym.toUpperCase())
-  return f ? f.p : 1000
+  return findInstrument(sym)?.refPrice ?? 1000
 }
 
 export function clockNow(): string {
