@@ -25,6 +25,7 @@ import {
 } from '@nct/core'
 import type { Bar, MarketFeed, Timeframe } from '@nct/core'
 import type { DhanClient } from './client'
+import { mergeBars } from './candles'
 import type { CandleStore, Instrument } from './candles'
 import { DhanError } from './errors'
 
@@ -84,18 +85,22 @@ export class DhanFeed implements MarketFeed {
     return ins
   }
 
-  /** Loads history for `symbols` as of `now`. Must finish before getBars/getQuote are used for them. */
-  async prime(symbols: readonly string[], now: number): Promise<void> {
-    const sessions = this.opts.intradayDays ?? 10
+  /**
+   * Loads history for `symbols` as of `now`. Must finish before getBars/getQuote are used for them.
+   * `needs` overrides the constructor's history sizes for this call. History already loaded is
+   * kept: priming again only adds to it.
+   */
+  async prime(symbols: readonly string[], now: number, needs: Pick<DhanFeedOptions, 'intradayDays' | 'dailyDays'> = {}): Promise<void> {
+    const sessions = needs.intradayDays ?? this.opts.intradayDays ?? 10
     let from = istDayStart(now)
     for (let k = isTradingDay(now) ? 1 : 0; k < sessions; k++) from = previousTradingDay(from)
-    const dailyFrom = istDayStart(now) - (this.opts.dailyDays ?? 400) * DAY_MS
+    const dailyFrom = istDayStart(now) - (needs.dailyDays ?? this.opts.dailyDays ?? 400) * DAY_MS
     for (const symbol of [...new Set(symbols)]) {
       const ins = this.instrument(symbol)
       const days = await this.store.minuteDays(ins, from, istDayStart(now), now)
       this.setMinuteDays(symbol, days)
       this.minuteFrom.set(symbol, Math.min(from, this.minuteFrom.get(symbol) ?? Infinity))
-      this.daily.set(symbol, await this.store.daily(ins, dailyFrom, istDayStart(now), now))
+      this.daily.set(symbol, mergeBars(this.daily.get(symbol) ?? [], await this.store.daily(ins, dailyFrom, istDayStart(now), now)))
       const loaded = [...days.values()].filter(b => b.length).length
       this.log(`[feed] ${symbol}: ${loaded} sessions of 1m bars, ${this.daily.get(symbol)?.length ?? 0} daily bars`)
     }
@@ -228,6 +233,14 @@ export class DhanFeed implements MarketFeed {
         this.setMinuteDays(s, days)
       }
     }
+  }
+
+  /**
+   * Fetches the LTP of `symbols` now (one Market Quote request, rate-limited
+   * like the loop's). Does nothing once LTP is known to be unavailable.
+   */
+  async pollQuotes(symbols: readonly string[]): Promise<void> {
+    if (!this.ltpUnavailable && symbols.length) await this.pollLtp([...symbols], this.now())
   }
 
   private async pollLtp(symbols: string[], now: number) {

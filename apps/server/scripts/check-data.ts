@@ -21,8 +21,8 @@ const fmt = (b: Bar) => `${ist(b.t)}  O ${b.o}  H ${b.h}  L ${b.l}  C ${b.c}  V 
 runMain(async () => {
   const arg = process.argv.slice(2).join(' ').trim() || 'TCS'
   const symbol = findInstrument(arg)?.symbol ?? arg.toUpperCase()
-  const { client, store, resolved } = await setup([symbol])
-  const ins = { symbol, securityId: resolved.get(symbol)!.securityId }
+  const { client, store, instruments } = await setup([symbol])
+  const ins = instruments[0]
   const now = Date.now()
   const last = isTradingDay(now) && now >= istTime(now, MARKET_CLOSE_MIN) ? istDayStart(now) : previousTradingDay(now)
 
