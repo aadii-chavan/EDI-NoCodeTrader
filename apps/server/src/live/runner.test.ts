@@ -261,7 +261,10 @@ describe('live runner (REAL mode through OrderManager, fake broker)', () => {
     await t2.drive()
     expect(t.broker.calls).toHaveLength(callsBefore)
     expect(t2.h.logs.some(l => l.includes('needs_attention after restart'))).toBe(true)
-    expect((await t2.service.start({ spec: immediate(), confirm: REAL })).kind).toBe('started') // not left "active"
+    // Not left "active" in the new process, but blocked until acknowledged.
+    expect(await t2.service.start({ spec: immediate(), confirm: REAL })).toMatchObject({ kind: 'conflict', reason: 'needs_attention', id })
+    expect((await t2.service.ack(id)).kind).toBe('acknowledged')
+    expect((await t2.service.start({ spec: immediate(), confirm: REAL })).kind).toBe('started')
   })
 
   it('a send that may have been placed ends needs_attention', async () => {
@@ -372,5 +375,72 @@ describe('redaction', () => {
     const saved = await store.get(r.kind === 'started' ? r.id : '')
     expect(saved?.status).toBe('entry_rejected')
     expect(JSON.stringify(saved) + logs.join('\n')).not.toContain(SECRET)
+  })
+})
+
+describe('needs_attention blocks new runs until acknowledged', () => {
+  const api = (t: ReturnType<typeof harness>) => {
+    const app = createApp({ config: { env: 'live', dryRun: false }, apiToken: 'tok', market: null, runs: null, store: new MemoryRunStore(), live: t.service })
+    return (path: string, body?: unknown) => app.request(path, {
+      method: 'POST', headers: { 'x-api-token': 'tok' }, body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  }
+  /** A run that ends needs_attention: the kill switch turns on while holding. */
+  const stuck = async (t: ReturnType<typeof harness>) => {
+    const id = await t.start()
+    await t.drive(at(10, 0, 10))
+    t.h.vars.NCT_KILL = '1'
+    await t.drive()
+    delete t.h.vars.NCT_KILL
+    expect((await t.state(id)).status).toBe('needs_attention')
+    return id
+  }
+
+  it('POST /live-runs returns 409 naming the run that needs attention; nothing is sent', async () => {
+    const t = harness()
+    const id = await stuck(t)
+    const calls = t.broker.calls.length
+    const res = await api(t)('/live-runs', { spec: immediate(), confirm: REAL })
+    expect(res.status).toBe(409)
+    const body = (await res.json()) as { error: string; id: string; message: string }
+    expect(body).toMatchObject({ error: 'live_run_needs_attention', id })
+    expect(body.message).toContain(id)
+    expect(body.message).toMatch(/needs attention.*Close the position manually in the Dhan app.*\/ack/)
+    expect(t.broker.calls).toHaveLength(calls)
+  })
+
+  it('POST /live-runs/:id/ack clears it, records the acknowledgement, and allows a new run', async () => {
+    const t = harness()
+    const id = await stuck(t)
+    t.h.clock = at(10, 30)
+    const res = await api(t)(`/live-runs/${id}/ack`, { note: 'closed it in the Dhan app' })
+    expect(res.status).toBe(200)
+    const run = (await res.json()) as LiveRun
+    expect(run.status).toBe('acknowledged')
+    expect(run.history.at(-1)).toEqual({ at: at(10, 30), event: expect.stringMatching(/^acknowledged: closed it in the Dhan app \(was needs_attention: .*Kill switch/) })
+    expect((await t.store.get(id))?.status).toBe('acknowledged')
+    expect((await api(t)('/live-runs', { spec: immediate(), confirm: REAL })).status).toBe(202)
+  })
+
+  it('ack is only valid for a run that needs attention', async () => {
+    const t = harness()
+    const call = api(t)
+    expect((await call('/live-runs/lrnope0000000/ack')).status).toBe(404)
+    // An active run cannot be acknowledged.
+    const active = await t.start()
+    await t.drive(at(10, 0, 10))
+    const res = await call(`/live-runs/${active}/ack`)
+    expect(res.status).toBe(409)
+    expect(await res.json()).toMatchObject({ error: 'not_needs_attention' })
+    expect((await t.state(active)).status).toBe('holding')
+    // Nor a finished one, nor one already acknowledged.
+    t.h.price = tt => (tt >= at(10, 3) ? 530 : 500)
+    await t.drive()
+    expect((await t.state(active)).status).toBe('closed')
+    expect((await call(`/live-runs/${active}/ack`)).status).toBe(409)
+    expect((await t.state(active)).history.some(e => e.event.startsWith('acknowledged'))).toBe(false)
+    const id = await stuck(t)
+    expect((await call(`/live-runs/${id}/ack`)).status).toBe(200)
+    expect((await call(`/live-runs/${id}/ack`)).status).toBe(409)
   })
 })

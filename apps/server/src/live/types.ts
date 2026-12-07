@@ -27,7 +27,8 @@ export type LiveStatus =
   | 'entry_not_filled' // entry not filled in time (or refused by the exchange) and cancelled
   | 'entry_rejected' //  entry blocked by a guard (kill switch, hours, band, value, ...) or refused
   | 'stopped' //         stopped by request before any position
-  | 'needs_attention' // a person must check the Dhan app: see `message`
+  | 'needs_attention' // a person must check the Dhan app: see `message`; blocks new runs until acknowledged
+  | 'acknowledged' //    was needs_attention; a person checked and acknowledged it (POST /live-runs/:id/ack)
 
 export const ACTIVE: readonly LiveStatus[] = ['entering', 'holding', 'exiting']
 export const isActive = (s: LiveStatus) => ACTIVE.includes(s)

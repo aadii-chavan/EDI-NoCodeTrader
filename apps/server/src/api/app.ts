@@ -10,9 +10,10 @@
  *   GET  /runs/:id        status and result summary
  *   POST   /orders        an order intent (+ confirm) -> guarded by OrderManager; dry-run unless every condition holds
  *   GET    /orders/:id    the order (refreshed from the broker if it was really sent)
- *   POST   /live-runs              {spec, confirm?} -> {id}; 409 while another live run is active
+ *   POST   /live-runs              {spec, confirm?} -> {id}; 409 while a run is active or needs attention
  *   GET    /live-runs/:id          state, position, fills, targets, history, exit reason
  *   POST   /live-runs/:id/stop     cancel an unfilled entry, or exit now if holding
+ *   POST   /live-runs/:id/ack      {note?} clear needs_attention after checking the Dhan app
  *   DELETE /orders/:id    cancel; ?confirm=PLACE_REAL_ORDER is needed for a real cancel (allowed while the kill switch is on)
  *
  * Every route but /health needs the x-api-token header. Dhan-backed routes
@@ -193,7 +194,9 @@ export function createApp(deps: AppDeps) {
     }
     const r = await deps.live.start(body)
     if (r.kind === 'invalid') return fail(c, 400, 'invalid_live_run', { errors: r.errors })
-    if (r.kind === 'conflict') return fail(c, 409, 'live_run_active', { id: r.id, message: 'Another live run is active.' })
+    if (r.kind === 'conflict') {
+      return fail(c, 409, r.reason === 'needs_attention' ? 'live_run_needs_attention' : 'live_run_active', { id: r.id, message: r.message })
+    }
     return c.json({ id: r.id, status: r.run.status, mode: r.run.mode, target: r.run.target, label: r.run.label }, 202)
   })
 
@@ -207,6 +210,24 @@ export function createApp(deps: AppDeps) {
     if (!deps.live) return liveMissing(c)
     const r = await deps.live.stop(c.req.param('id'))
     return r ? c.json(r) : fail(c, 404, 'not_found')
+  })
+
+  app.post('/live-runs/:id/ack', bodyLimit({ maxSize: 8 * 1024, onError: c => fail(c, 413, 'body_too_large') }), async c => {
+    if (!deps.live) return liveMissing(c)
+    let note: string | undefined
+    const text = await c.req.text()
+    if (text.trim()) {
+      try {
+        const b = JSON.parse(text) as { note?: unknown }
+        if (b && typeof b.note === 'string') note = b.note
+      } catch {
+        return fail(c, 400, 'invalid_json')
+      }
+    }
+    const r = await deps.live.ack(c.req.param('id'), note)
+    if (r.kind === 'not_found') return fail(c, 404, 'not_found')
+    if (r.kind === 'invalid_state') return fail(c, 409, 'not_needs_attention', { message: `Live run is ${r.run.status}; only a run that needs attention can be acknowledged.` })
+    return c.json(r.run)
   })
 
   app.notFound(c => fail(c, 404, 'not_found'))

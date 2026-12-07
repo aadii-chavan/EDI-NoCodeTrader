@@ -65,8 +65,13 @@ export type Schedule = (fn: () => Promise<void>, ms: number) => void
 
 export type StartResult =
   | { kind: 'invalid'; errors: string[] }
-  | { kind: 'conflict'; id: string }
+  | { kind: 'conflict'; id: string; reason: 'active' | 'needs_attention'; message: string }
   | { kind: 'started'; id: string; run: LiveRun }
+
+export type AckResult =
+  | { kind: 'not_found' }
+  | { kind: 'invalid_state'; run: LiveRun }
+  | { kind: 'acknowledged'; run: LiveRun }
 
 export class LiveRunService {
   private active: LiveRunner | null = null
@@ -123,7 +128,8 @@ export class LiveRunService {
     if (spec.action.side !== 'BUY') errors.push('action.side: live runs only buy (no short selling).')
     if (b.confirm !== undefined && typeof b.confirm !== 'string') errors.push('confirm must be a string.')
     if (errors.length) return { kind: 'invalid', errors }
-    if (this.active?.active) return { kind: 'conflict', id: this.active.state.id }
+    const blocked = await this.blocker()
+    if (blocked) return blocked
 
     const gate = realSendAllowed(this.o.config, (b.confirm as string | undefined) ?? null)
     const mode = gate.allowed ? 'REAL' : 'DRY'
@@ -146,6 +152,48 @@ export class LiveRunService {
     return { kind: 'started', id, run: runner.state }
   }
 
+  /**
+   * Why a new run can't start, or null: a run active here, a run the store
+   * shows in progress (another process, or one not yet recovered), or a run
+   * left in needs_attention that nobody has acknowledged.
+   */
+  private async blocker(): Promise<Extract<StartResult, { kind: 'conflict' }> | null> {
+    if (this.active?.active) {
+      const id = this.active.state.id
+      return { kind: 'conflict', id, reason: 'active', message: `Live run ${id} is active.` }
+    }
+    const runs = (await this.o.store.list()).sort((a, b) => a.createdAt - b.createdAt)
+    const inProgress = runs.find(r => isActive(r.status))
+    if (inProgress) {
+      return {
+        kind: 'conflict', id: inProgress.id, reason: 'active',
+        message: `Live run ${inProgress.id} is ${inProgress.status} in the run store but not in this process: another process may be running it. If none is, restart the server once so it is marked needs_attention.`,
+      }
+    }
+    const attention = runs.find(r => r.status === 'needs_attention')
+    if (attention) {
+      return {
+        kind: 'conflict', id: attention.id, reason: 'needs_attention',
+        message: `Live run ${attention.id} needs attention: ${attention.message ?? ''} Check the Dhan app, then acknowledge it with POST /live-runs/${attention.id}/ack before starting another run.`,
+      }
+    }
+    return null
+  }
+
+  /** Clears needs_attention after a person has checked the Dhan app. Only valid for a run in that state. */
+  async ack(id: string, note?: string): Promise<AckResult> {
+    if (this.active?.active && this.active.state.id === id) return { kind: 'invalid_state', run: this.active.state }
+    const run = await this.o.store.get(id)
+    if (!run) return { kind: 'not_found' }
+    if (run.status !== 'needs_attention') return { kind: 'invalid_state', run }
+    const now = this.o.deps.now()
+    const event = `acknowledged${note ? `: ${note.slice(0, 500)}` : ''} (was needs_attention: ${run.message ?? ''})`
+    const next: LiveRun = { ...run, status: 'acknowledged', updatedAt: now, history: [...run.history, { at: now, event }] }
+    await this.save(next)
+    this.log(`[live] ${id} acknowledged`)
+    return { kind: 'acknowledged', run: next }
+  }
+
   private continue(runner: LiveRunner, delay: number | null) {
     if (delay === null) return
     const schedule: Schedule = this.o.schedule ?? ((fn, ms) => void setTimeout(() => void fn(), ms))
@@ -153,13 +201,13 @@ export class LiveRunService {
   }
 
   async get(id: string): Promise<LiveRun | null> {
-    if (this.active && this.active.state.id === id) return this.active.state
+    if (this.active?.active && this.active.state.id === id) return this.active.state
     return this.o.store.get(id)
   }
 
   /** null when unknown; the run's state otherwise (a finished run is returned unchanged). */
   async stop(id: string): Promise<LiveRun | null> {
-    if (this.active && this.active.state.id === id) return this.active.requestStop()
+    if (this.active?.active && this.active.state.id === id) return this.active.requestStop()
     return this.o.store.get(id)
   }
 }
