@@ -195,3 +195,80 @@ describe('POST /runs validation', () => {
     expect((await post(setup({ runs: null }), defaultSpec())).status).toBe(503)
   })
 })
+
+describe('order routes', async () => {
+  const { MockBroker } = await import('../orders/brokers')
+  const { OrderManager } = await import('../orders/manager')
+  const { MemoryOrderStore } = await import('../orders/store')
+
+  function withOrders(o: { env?: 'live' | 'sandbox'; dryRun?: boolean; vars?: Record<string, string> } = {}) {
+    const broker = new MockBroker()
+    const orders = new OrderManager({
+      broker, store: new MemoryOrderStore(), config: { env: o.env ?? 'live', dryRun: o.dryRun ?? false },
+      resolve: async () => ({ securityId: 3787, tick: 0.01 }), lastPrice: async () => 500,
+      now: () => OPEN, env: o.vars ?? {}, exists: () => false,
+    })
+    return { ...setup({ orders }), broker }
+  }
+  const body = (over: Record<string, unknown> = {}) => JSON.stringify({
+    side: 'BUY', symbol: 'WIPRO', quantity: 1, orderType: 'LIMIT', price: 480, correlationId: `api-${Math.random().toString(36).slice(2, 9)}`, ...over,
+  })
+
+  it('needs the API token', async () => {
+    const r = withOrders()
+    for (const [method, path] of [['POST', '/orders'], ['GET', '/orders/x'], ['DELETE', '/orders/x']]) {
+      expect((await r.req(path, { method, body: method === 'POST' ? body() : undefined }, 'wrong')).status).toBe(401)
+    }
+    expect(r.broker.calls).toEqual([])
+  })
+
+  it('400 for a bad body, 422 for a guard, 200 for a dry run, 201 for a real send, 200 duplicate', async () => {
+    const r = withOrders()
+    expect((await r.req('/orders', { method: 'POST', body: '{x' })).status).toBe(400)
+    const bad = await r.req('/orders', { method: 'POST', body: JSON.stringify({ side: 'BUY' }) })
+    expect(bad.status).toBe(400)
+    expect((await json(bad)).error).toBe('invalid_order')
+    const big = await r.req('/orders', { method: 'POST', body: body({ quantity: 5 }) })
+    expect(big.status).toBe(422)
+    expect((await json(big)).order.reasons.map((x: { guard: string }) => x.guard)).toEqual(['max_quantity', 'max_order_value'])
+    const dry = await r.req('/orders', { method: 'POST', body: body() })
+    expect(dry.status).toBe(200)
+    expect((await json(dry)).dryRun).toBe(true)
+    expect(r.broker.calls).toEqual([])
+
+    const b = body({ correlationId: 'api-real', confirm: 'PLACE_REAL_ORDER' })
+    const real = await r.req('/orders', { method: 'POST', body: b })
+    expect(real.status).toBe(201)
+    const dup = await json(r.req('/orders', { method: 'POST', body: b }))
+    expect(dup.duplicate).toBe(true)
+    expect(r.broker.calls.map(c => c.op)).toEqual(['place'])
+
+    expect((await json(r.req('/orders/api-real'))).order.status).toBe('PENDING')
+    const dryCancel = await json(r.req('/orders/api-real', { method: 'DELETE' }))
+    expect(dryCancel.dryRun).toBe(true)
+    expect((await json(r.req('/orders/api-real?confirm=PLACE_REAL_ORDER', { method: 'DELETE' }))).order.status).toBe('CANCELLED')
+    expect((await r.req('/orders/api-real?confirm=PLACE_REAL_ORDER', { method: 'DELETE' })).status).toBe(409)
+    expect((await r.req('/orders/missing')).status).toBe(404)
+  })
+
+  it('never sends in the sandbox or with DRY_RUN on, even with confirm', async () => {
+    for (const o of [{ env: 'sandbox' as const }, { dryRun: true }]) {
+      const r = withOrders(o)
+      const res = await r.req('/orders', { method: 'POST', body: body({ confirm: 'PLACE_REAL_ORDER' }) })
+      expect((await json(res)).order.outcome).toBe('dry_run')
+      expect(r.broker.calls).toEqual([])
+    }
+  })
+
+  it('kill switch: 422 on place, 403 on cancel', async () => {
+    const r = withOrders({ vars: { NCT_KILL: '1' } })
+    const res = await r.req('/orders', { method: 'POST', body: body({ correlationId: 'killed', confirm: 'PLACE_REAL_ORDER' }) })
+    expect(res.status).toBe(422)
+    expect((await r.req('/orders/killed', { method: 'DELETE' })).status).toBe(403)
+    expect(r.broker.calls).toEqual([])
+  })
+
+  it('503 without Dhan credentials', async () => {
+    expect((await setup().req('/orders', { method: 'POST', body: body() })).status).toBe(503)
+  })
+})

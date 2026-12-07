@@ -1,6 +1,6 @@
 /**
- * The HTTP API (Hono). No order or broker endpoints: market data, mode and
- * paper runs only.
+ * The HTTP API (Hono): market data, mode, paper runs and the guarded order
+ * path. Orders go only through OrderManager, which applies every guard.
  *
  *   GET  /health          {ok: true}                                   (no auth)
  *   GET  /mode            {env, dryRun, label}
@@ -8,6 +8,9 @@
  *   GET  /bars/:symbol    ?tf=1m|5m|15m|1h|1d&count=N  -> completed bars
  *   POST /runs            strategy spec -> {id}  (a paper run on real data)
  *   GET  /runs/:id        status and result summary
+ *   POST   /orders        an order intent (+ confirm) -> guarded by OrderManager; dry-run unless every condition holds
+ *   GET    /orders/:id    the order (refreshed from the broker if it was really sent)
+ *   DELETE /orders/:id    cancel; ?confirm=PLACE_REAL_ORDER is needed for a real cancel
  *
  * Every route but /health needs the x-api-token header. Dhan-backed routes
  * answer 503 when Dhan credentials aren't configured.
@@ -24,6 +27,7 @@ import { modeLabel } from '../config'
 import { DhanError } from '../dhan/errors'
 import type { Market } from '../market'
 import type { RunService } from '../runs/service'
+import type { OrderManager } from '../orders/manager'
 import type { RunStore } from '../runs/store'
 import { tokenMatches } from './auth'
 
@@ -33,6 +37,8 @@ export type AppDeps = {
   /** null when Dhan credentials are missing. */
   market: Market | null
   runs: RunService | null
+  /** null when Dhan credentials are missing. */
+  orders?: OrderManager | null
   store: RunStore
   now?: () => number
   redact?: (s: string) => string
@@ -51,7 +57,7 @@ export function createApp(deps: AppDeps) {
   const log = deps.log ?? (() => undefined)
   const app = new Hono()
 
-  const fail = (c: Context, status: 400 | 401 | 404 | 413 | 500 | 502 | 503, error: string, extra: Record<string, unknown> = {}) =>
+  const fail = (c: Context, status: 400 | 401 | 403 | 404 | 409 | 413 | 422 | 500 | 502 | 503, error: string, extra: Record<string, unknown> = {}) =>
     c.json({ error, ...extra }, status)
 
   if (deps.logRequests) {
@@ -130,6 +136,47 @@ export function createApp(deps: AppDeps) {
       id: r.id, status: r.status, createdAt: r.createdAt, startedAt: r.startedAt, finishedAt: r.finishedAt,
       specHash: r.specHash, error: r.error, summary: r.result,
     })
+  })
+
+  const ordersMissing = (c: Context) => fail(c, 503, 'orders_unavailable', { message: 'Dhan credentials are not set on the server.' })
+
+  app.post('/orders', bodyLimit({ maxSize: 8 * 1024, onError: c => fail(c, 413, 'body_too_large') }), async c => {
+    if (!deps.orders) return ordersMissing(c)
+    let body: unknown
+    try {
+      body = await c.req.json()
+    } catch {
+      return fail(c, 400, 'invalid_json')
+    }
+    const r = await deps.orders.place(body)
+    if (r.kind === 'invalid') return fail(c, 400, 'invalid_order', { errors: r.errors })
+    if (r.kind === 'duplicate') return c.json({ duplicate: true, order: r.order }, 200)
+    const o = r.order
+    switch (o.outcome) {
+      case 'rejected': return c.json({ error: 'rejected', order: o }, 422)
+      case 'dry_run': return c.json({ dryRun: true, order: o }, 200)
+      case 'sent': return c.json({ order: o }, 201)
+      default: return c.json({ error: o.outcome, order: o }, 502)
+    }
+  })
+
+  app.get('/orders/:id', async c => {
+    if (!deps.orders) return ordersMissing(c)
+    const o = await deps.orders.get(c.req.param('id'))
+    return o ? c.json({ order: o }) : fail(c, 404, 'not_found')
+  })
+
+  app.delete('/orders/:id', async c => {
+    if (!deps.orders) return ordersMissing(c)
+    const r = await deps.orders.cancel(c.req.param('id'), c.req.query('confirm') ?? null)
+    switch (r.kind) {
+      case 'not_found': return fail(c, 404, 'not_found')
+      case 'kill_switch': return fail(c, 403, 'kill_switch', { message: r.message })
+      case 'not_cancellable': return fail(c, 409, 'not_cancellable', { message: r.message, order: r.order })
+      case 'dry_run': return c.json({ dryRun: true, reasons: r.reasons, wouldSend: r.wouldSend, order: r.order })
+      case 'cancelled': return c.json({ order: r.order })
+      case 'failed': return fail(c, 502, 'cancel_failed', { message: r.message, order: r.order })
+    }
   })
 
   app.notFound(c => fail(c, 404, 'not_found'))

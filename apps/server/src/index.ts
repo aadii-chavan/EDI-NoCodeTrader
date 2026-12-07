@@ -12,6 +12,7 @@ import { DhanMarket } from './market'
 import { paperRunOnRealData, specSymbols } from './paperRun'
 import { RunService } from './runs/service'
 import { JsonFileRunStore } from './runs/store'
+import { createOrderManager } from './orders/wiring'
 
 async function main() {
   const config = loadConfig()
@@ -41,7 +42,8 @@ async function main() {
   const recovered = await runs?.recover()
   if (recovered) log(`[runs] marked ${recovered} unfinished run(s) from a previous start as failed`)
 
-  const app = createApp({ config, apiToken: api.token, market, runs, store, redact: scrub, log, logRequests: true })
+  const orders = dhan && market ? createOrderManager({ config, dhan, market, log, redact: scrub }) : null
+  const app = createApp({ config, apiToken: api.token, market, runs, orders, store, redact: scrub, log, logRequests: true })
 
   market?.start()
   const server = serve({ fetch: app.fetch, hostname: api.host, port: api.port }, info => {
