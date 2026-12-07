@@ -85,6 +85,8 @@ export type AppState = {
   selectedId: string | null
   /** Why the last lifecycle action was refused (empty when it succeeded). */
   notice: string
+  /** The "go live with real orders, no paper run" confirmation is showing. */
+  confirmGoLive: boolean
   /** The runner's clock (epoch ms): wall-clock time, or simulated time with ?paperSpeed. */
   now: number
   /* Builder form for the selected strategy (see strategyForm.ts). */

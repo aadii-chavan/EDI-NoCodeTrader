@@ -119,6 +119,7 @@ export function parseStrategy(v: unknown): Strategy | null {
   if (!isObj(v) || !str(v.id) || !v.id || !str(v.name) || !oneOf(v.status, STATUSES)) return null
   if (!specOk(v.spec, v.status !== 'draft')) return null
   if (!fin(v.createdAt) || !fin(v.updatedAt) || !(v.algoId === null || str(v.algoId))) return null
+  if (v.liveSource !== undefined && !oneOf(v.liveSource, ['paper', 'direct'] as const)) return null
   const paper = v.paper === null ? null : parseRun(v.paper)
   const live = v.live === null ? null : parseRun(v.live)
   if ((v.paper !== null && !paper) || (v.live !== null && !live)) return null

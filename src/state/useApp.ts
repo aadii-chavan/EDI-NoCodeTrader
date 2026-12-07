@@ -15,7 +15,7 @@ import {
   comparatorOptions, draftIssues, draftOf, fieldText, pickCompare, pickComparator, pickLeft,
   pickLine, pickRight, pickTimeframe, setNumber, setSymbol,
 } from './condEdit'
-import { canActivate, canStartPaper, isLocked, transition } from './lifecycle'
+import { canActivate, canGoLive, canStartPaper, isLocked, transition } from './lifecycle'
 import type { LifecycleAction } from './lifecycle'
 import { createStrategy, defaultSpec, displayName, renameStrategy, specHash, strategySentence, updateSpec } from './strategy'
 import type { Strategy } from './strategy'
@@ -173,7 +173,7 @@ const INITIAL: AppState = {
   suName: '', suEmail: '', suPw: '', suPw2: '',
   liEmail: '', liPw: '',
   profileName: 'Ananya Rao', profileEmail: 'ananya.rao@email.com',
-  notifOpen: false, readAt: 0,
+  notifOpen: false, readAt: 0, confirmGoLive: false,
   connLost: null,
   prefs: { exec: true, reject: true, pause: true },
   disconnect: 'idle', deleteText: '',
@@ -222,7 +222,11 @@ export const sessionOf = (s: AppState, over: Partial<Session> = {}): Session => 
 /** Transient UI that should not survive a change of page. */
 const CLOSE_OVERLAYS: Partial<AppState> = {
   notifOpen: false, menuOpen: false, openRow: null, suggest: null, authError: '', forgotNote: false,
+  confirmGoLive: false,
 }
+
+/** A broker is connected and not disconnected (needed to go live directly). */
+export const brokerReadyOf = (s: Pick<AppState, 'brokerLinked' | 'connLost'>) => s.brokerLinked && s.connLost !== true
 
 /**
  * First render: only a saved session signs the visitor in. A URL hash (deep
@@ -287,9 +291,9 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     setRaw(s => {
       const st = s.strategies.find(x => x.id === id)
       if (!st) return s
-      const r = transition(st, action, lifecycleCtx(s.strategies, s.now))
-      if (!r.ok) return { ...s, notice: r.reason }
-      return { ...s, notice: '', strategies: s.strategies.map(x => (x.id === st.id ? r.strategy : x)) }
+      const r = transition(st, action, { ...lifecycleCtx(s.strategies, s.now), brokerReady: brokerReadyOf(s) })
+      if (!r.ok) return { ...s, notice: r.reason, confirmGoLive: false }
+      return { ...s, notice: '', confirmGoLive: false, strategies: s.strategies.map(x => (x.id === st.id ? r.strategy : x)) }
     })
   }, [])
 
@@ -632,6 +636,9 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
   // Half-typed numbers in condition cards are not in the spec yet, so they block a run too.
   const canStart = startCheck.ok && condsValid
   const activateCheck = sel ? canActivate(sel, INSTRUMENTS) : { ok: false, reason: '' }
+  const goLiveCheck = sel ? canGoLive(sel, INSTRUMENTS, { brokerReady: brokerReadyOf(S) }) : { ok: false, reason: '' }
+  // Half-typed condition fields block going live too.
+  const canGoLiveNow = goLiveCheck.ok && condsValid
   const paper = sel?.paper ?? null
   const specChanged = !!paper && paper.specHash !== specHash(spec)
   const paperProgress = paper
@@ -1223,7 +1230,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     isPaused: strategyStatus === 'paused',
     isLocked: sel ? isLocked(sel) : false,
     stateNote: {
-      draft: 'Draft. Run it on paper for 3 trading days before it can go live.',
+      draft: 'Draft. Run it on paper for 3 trading days first, or go live directly with real orders (one or the other, never both).',
       paper_running: 'Paper run in progress. Fields are locked until it finishes or you stop it.',
       paper_complete: 'Paper run complete. Review the report, then activate.',
       live: 'Live. Fields are locked while the strategy is running.',
@@ -1239,6 +1246,17 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     activateReason: activateCheck.reason,
     activate: () => {
       act(S.selectedId, { type: 'activate' })
+      set(s => (selectedOf(s)?.status === 'live' ? { monitorId: s.selectedId, suggest: null } : {}))
+    },
+    /** Go live directly, skipping the paper run: shown on drafts (and, disabled, during a paper run). */
+    showGoLive: strategyStatus === 'draft' || strategyStatus === 'paper_running',
+    canGoLive: canGoLiveNow,
+    goLiveReason: canGoLiveNow ? '' : goLiveCheck.ok ? 'Fix the highlighted condition fields first.' : goLiveCheck.reason,
+    confirmingGoLive: S.confirmGoLive && canGoLiveNow,
+    askGoLive: () => set({ confirmGoLive: true }),
+    cancelGoLive: () => set({ confirmGoLive: false }),
+    goLive: () => {
+      act(S.selectedId, { type: 'go_live' })
       set(s => (selectedOf(s)?.status === 'live' ? { monitorId: s.selectedId, suggest: null } : {}))
     },
     edit: () => act(S.selectedId, { type: 'edit' }),

@@ -141,6 +141,9 @@ function lifecycleDraft(before: Strategy | undefined, st: Strategy): LedgerDraft
   if (from === 'draft' && to === 'paper_running') return { ...base, mode: 'paper', type: 'paper_start', reason: 'Paper run started. Simulated fills, no orders sent.' }
   if (from === 'paper_running' && to === 'draft') return { ...base, mode: 'paper', type: 'paper_stop', reason: 'Paper run stopped by the user. Its decisions stay in this ledger.' }
   if (to === 'live' && from === 'paused') return { ...base, mode: 'live', type: 'resume', reason: 'Strategy resumed. It continues flat from now; the paused period is not caught up.' }
+  if (to === 'live' && st.liveSource === 'direct') {
+    return { ...base, mode: 'live', type: 'activation', reason: `Strategy went live directly, paper run skipped. Algo-ID ${st.algoId ?? '—'} issued; real orders.` }
+  }
   if (to === 'live') return { ...base, mode: 'live', type: 'activation', reason: `Strategy activated. Algo-ID ${st.algoId ?? '—'} issued.` }
   if (from === 'live' && to === 'paused') return { ...base, mode: 'live', type: 'pause', reason: 'Strategy paused. Any open position was closed first.' }
   if ((from === 'live' || from === 'paused') && to === 'draft') return { ...base, mode: 'live', type: 'edit', reason: 'Strategy returned to draft for editing. The live run ended; any open position was closed first.' }

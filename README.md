@@ -5,8 +5,11 @@ Plain-English strategy builder for retail algo trading, implemented from the
 
 **React 19 + Vite + TypeScript.** Front end only. Strategies are
 validated by a **paper run**: the real rule logic (`src/engine/`) runs on
-live-style market data with simulated fills, and a strategy can only be
-activated after a completed paper run of that exact strategy. Market data comes
+live-style market data with simulated fills, and a strategy is activated after
+a completed paper run of that exact strategy. Alternatively a draft can **go live
+directly with real orders, skipping the paper run** (never both at once): the
+rule, checks and button exist, but the button stays disabled until the backend
+places orders (`REAL_TRADING` in `src/state/features.ts`). Market data comes
 from a deterministic fixture feed and broker connections are simulated. Every
 decision (signals, simulated fills, exits, rejections, pauses) is written to a
 tamper-evident, SHA-256 hash-chained audit ledger stored in this browser.

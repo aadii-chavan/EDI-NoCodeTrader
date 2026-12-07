@@ -1,5 +1,9 @@
 /**
- * Strategy lifecycle: draft -> paper_running -> paper_complete -> live <-> paused.
+ * Strategy lifecycle:
+ *   draft -> paper_running -> paper_complete -> live <-> paused   (paper first)
+ *   draft -> live <-> paused                                      (go live directly, real orders)
+ * A strategy is never on paper and live at once: going live is refused
+ * during a paper run, and a paper run only starts from a draft.
  * transition() is pure and returns the strategy unchanged (with a reason)
  * when an action isn't allowed, so the UI can explain why.
  */
@@ -10,6 +14,7 @@ import type { Instrument } from '../data/instruments'
 import { specHash } from './strategy'
 import type { Strategy } from './strategy'
 import { errorsOf, validateSpec } from './strategyValidate'
+import { REAL_TRADING } from './features'
 
 export type LifecycleAction =
   | { type: 'start_paper' }
@@ -17,6 +22,8 @@ export type LifecycleAction =
   /** Engine-only: the paper run reached its target. */
   | { type: 'paper_completed' }
   | { type: 'activate' }
+  /** Go live with real orders straight from a draft, skipping the paper run. */
+  | { type: 'go_live' }
   | { type: 'pause' }
   | { type: 'resume' }
   | { type: 'edit' }
@@ -28,6 +35,10 @@ export type LifecycleContext = {
   newAlgoId: () => string
   /** Prices an open position that a pause or an edit closes. */
   feed: MarketFeed
+  /** For go_live: a broker is connected. */
+  brokerReady?: boolean
+  /** For go_live: overrides REAL_TRADING (tests). */
+  realTrading?: boolean
 }
 
 export type TransitionResult = { strategy: Strategy; ok: boolean; reason: string }
@@ -56,6 +67,33 @@ export function canActivate(s: Strategy, instruments: Instrument[]): { ok: boole
   return { ok: true, reason: '' }
 }
 
+export type GoLiveOptions = {
+  /** A broker is connected (not disconnected). */
+  brokerReady: boolean
+  /** Real order placement exists (the backend). Defaults to REAL_TRADING. */
+  realTrading?: boolean
+}
+
+/**
+ * Whether a strategy can go live directly, skipping the paper run. The
+ * strategy-specific reasons come first, so the user sees what they can fix;
+ * the missing backend is reported last.
+ */
+export function canGoLive(s: Strategy, instruments: Instrument[], opts: GoLiveOptions): { ok: boolean; reason: string } {
+  if (s.status === 'live' || s.status === 'paused') return { ok: false, reason: 'Already live.' }
+  if (s.status === 'paper_running') {
+    return { ok: false, reason: 'Stop the paper run first: a strategy can\'t run on paper and live at the same time.' }
+  }
+  if (s.status !== 'draft') return { ok: false, reason: 'Only a draft can go live directly. This one has a completed paper run: activate it instead.' }
+  const errors = errorsOf(validateSpec(s.spec, instruments))
+  if (errors.length) return { ok: false, reason: `Fix ${errors.length === 1 ? 'the error' : `${errors.length} errors`} first: ${errors[0].message}` }
+  if (!opts.brokerReady) return { ok: false, reason: 'Connect a broker first.' }
+  if (!(opts.realTrading ?? REAL_TRADING)) {
+    return { ok: false, reason: 'Real trading arrives with the backend and broker integration. Until then, use a paper run.' }
+  }
+  return { ok: true, reason: '' }
+}
+
 /** True when the latest paper run completed and tested exactly the current spec. */
 export function hasVerifiedPaperRun(s: Strategy): boolean {
   const p = s.paper
@@ -74,8 +112,10 @@ export function reconcileStatus(s: Strategy): Strategy {
     case 'live':
     case 'paused': {
       const l = s.live
-      const ok = hasVerifiedPaperRun(s) && !!s.algoId && !!l && l.mode === 'live' && l.status === 'running' && l.specHash === hash
-      return ok ? s : { ...s, status: 'draft', live: l ? stopPaperRun(l) : null, algoId: null }
+      // Live needs a verified paper run, unless it went live directly (real orders).
+      const vetted = s.liveSource === 'direct' || hasVerifiedPaperRun(s)
+      const ok = vetted && !!s.algoId && !!l && l.mode === 'live' && l.status === 'running' && l.specHash === hash
+      return ok ? s : { ...s, status: 'draft', live: l ? stopPaperRun(l) : null, algoId: null, liveSource: undefined }
     }
     case 'paper_complete':
       return hasVerifiedPaperRun(s) ? s : { ...s, status: 'draft' }
@@ -88,6 +128,7 @@ export function reconcileStatus(s: Strategy): Strategy {
       // A draft never has a run in progress.
       if (s.paper?.status === 'running') return { ...s, paper: null }
       if (s.live?.status === 'running') return { ...s, live: stopPaperRun(s.live) }
+      if (s.liveSource !== undefined) return { ...s, liveSource: undefined }
       return s
   }
 }
@@ -120,6 +161,20 @@ export function transition(s: Strategy, action: LifecycleAction, ctx: LifecycleC
         status: 'live',
         algoId: ctx.newAlgoId(),
         live: createPaperRun(specHash(s.spec), ctx.now, { mode: 'live' }),
+        liveSource: 'paper',
+      })
+    }
+    case 'go_live': {
+      const c = canGoLive(s, ctx.instruments, { brokerReady: ctx.brokerReady ?? false, realTrading: ctx.realTrading })
+      if (!c.ok) return no(c.reason)
+      // No paper run: any earlier one is dropped, so nothing suggests it was tested.
+      // Order placement itself belongs to the backend; this records the live state.
+      return yes({
+        status: 'live',
+        algoId: ctx.newAlgoId(),
+        paper: null,
+        live: createPaperRun(specHash(s.spec), ctx.now, { mode: 'live' }),
+        liveSource: 'direct',
       })
     }
     case 'pause':
@@ -134,7 +189,7 @@ export function transition(s: Strategy, action: LifecycleAction, ctx: LifecycleC
       if (s.status === 'live') {
         // Going back to draft closes any position and ends the live run; the paper run is kept for re-activation.
         const live = flat(s.live, 'Strategy edited')
-        return yes({ status: 'draft', live: live ? stopPaperRun(live) : null })
+        return yes({ status: 'draft', live: live ? stopPaperRun(live) : null, liveSource: undefined })
       }
       if (s.status === 'paper_complete') return yes({ status: 'draft' })
       return no(s.status === 'draft' ? 'Already editable.' : 'Stop or finish the run before editing.')

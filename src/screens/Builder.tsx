@@ -901,6 +901,29 @@ function Actions({ app }: { app: App }) {
           <LinkBtn onClick={app.openBuilderInMonitor}>Watch in Live Monitor →</LinkBtn>
         </>
       )}
+      {app.showGoLive && !app.confirmingGoLive && (
+        <HoverBtn
+          onClick={app.askGoLive}
+          disabled={!app.canGoLive}
+          hover={app.canGoLive ? { background: '#fdf1ed' } : {}}
+          title={app.canGoLive ? undefined : app.goLiveReason}
+          style={{
+            padding: '17px 26px', borderRadius: 999, border: '1px solid #c78d80', background: 'transparent',
+            color: '#8d3120', font: `700 11px/1 ${F.body}`, letterSpacing: '.13em', textTransform: 'uppercase',
+            opacity: app.canGoLive ? 1 : 0.5, cursor: app.canGoLive ? 'pointer' : 'default',
+          }}
+        >
+          Go live now (real orders)
+        </HoverBtn>
+      )}
+      {app.showGoLive && !app.canGoLive && note(`Go live: ${app.goLiveReason}`)}
+      {app.confirmingGoLive && (
+        <div style={{ flexBasis: '100%', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+          {note('This skips the paper run and sends real orders through your broker. Your risk ceiling still applies to every trade.', '#8d3120')}
+          <PrimaryBtn onClick={app.goLive}>Yes, go live</PrimaryBtn>
+          <LinkBtn onClick={app.cancelGoLive}>Cancel</LinkBtn>
+        </div>
+      )}
       {app.canActivate && (
         <HoverBtn
           onClick={app.activate}

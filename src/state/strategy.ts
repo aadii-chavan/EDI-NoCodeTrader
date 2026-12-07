@@ -55,6 +55,12 @@ export type Strategy = {
   /** The run backing a live/paused strategy. */
   live: PaperRun | null
   algoId: string | null
+  /**
+   * How the strategy went live: after a completed paper run ('paper'), or
+   * directly, skipping the paper run ('direct', real orders only). Absent
+   * when it isn't live.
+   */
+  liveSource?: 'paper' | 'direct'
   createdAt: number
   updatedAt: number
 }

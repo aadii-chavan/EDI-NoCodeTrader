@@ -70,7 +70,9 @@ src/
 │   ├── useLedger.ts         Appends ledger entries as strategies change (ordered, async hashing)
 │   ├── notifications.ts     Notifications derived from ledger entries
 │   ├── strategyForm.ts      Builder form ↔ StrategySpec
-│   ├── lifecycle.ts         ★ transition(): draft → paper_running → paper_complete → live ↔ paused
+│   ├── lifecycle.ts         ★ transition(): draft → paper_running → paper_complete → live ↔ paused,
+│   │                        or draft → live directly (go_live, real orders, behind REAL_TRADING)
+│   ├── features.ts          REAL_TRADING switch: flip once the backend places orders
 │   ├── usePaperRunner.ts    Steps running paper/live runs, offline gap policy; shared FixtureFeed
 │   ├── paperClock.ts        Wall clock, or dev-only ?paperSpeed=N simulated clock
 │   ├── route.ts             State ↔ hash URL, route guard, page titles
@@ -334,7 +336,9 @@ events.
   never silently resize; a gap past the stop is flagged), ATR-adjusted sizing, one open position
   per strategy, run-time windows, intraday square-off block (15:00) and forced square-off (15:15);
   SELL entries are intraday short-sells
-- **Paper trading before live**: at least 3 full trading days on paper, bound to the exact spec
+- **Paper trading before live**: at least 3 full trading days on paper, bound to the exact spec;
+  or, by the user's choice, **go live directly** with real orders (skips the paper run; never
+  both at once; disabled until the backend exists)
 - **Append-only, hash-chained audit ledger** with reasoning for every decision, stored in this
   browser (permanent server-side retention arrives with the backend)
 
