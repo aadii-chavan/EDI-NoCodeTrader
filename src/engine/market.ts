@@ -4,6 +4,9 @@
  */
 
 export const IST_OFFSET_MS = 330 * 60_000
+export const IST_TIME_ZONE = 'Asia/Kolkata'
+/** Minutes per bar of each intraday timeframe ('1D' is a session, so 0 here). */
+export const TIMEFRAME_MINUTES = { '1m': 1, '5m': 5, '15m': 15, '1h': 60, '1D': 0 } as const
 export const DAY_MS = 86_400_000
 export const MINUTE_MS = 60_000
 

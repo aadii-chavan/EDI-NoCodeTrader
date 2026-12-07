@@ -1,4 +1,5 @@
 import { C, F, NEG, shadowSm } from '../lib/theme'
+import { signedRupees } from '../lib/format'
 import { HoverBtn, HoverDiv } from '../components/Hoverable'
 import { useMediaQuery } from '../lib/useMediaQuery'
 import {
@@ -930,7 +931,7 @@ function PaperStatus({ app }: { app: App }) {
   const p = app.paperProgress
   const r = app.paperReport
   if (!p) return null
-  const money = (n: number) => (n < 0 ? '−' : '') + '₹' + Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })
+  const money = signedRupees
   return (
     <div style={{ font: `500 13px/1.7 ${F.body}`, color: C.ink }}>
       <div>{p.text}</div>

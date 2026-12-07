@@ -289,7 +289,6 @@ export function LinkBtn({ onClick, children }: { onClick: () => void; children: 
   )
 }
 
-/** Stat tile with the oversized ghost numeral behind it. */
 export function StatTile({
   value, label, color, ghost, ghostChar,
 }: {

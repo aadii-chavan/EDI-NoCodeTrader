@@ -23,13 +23,13 @@ real broker API or real authentication yet.
 | UI library | React (function components + hooks) | 19.2 |
 | Language | TypeScript (strict, bundler mode) | ~6.0 |
 | Build tool / dev server | Vite + `@vitejs/plugin-react` | 8.3 / 6.1 |
-| Styling | Inline style objects driven by design tokens (`src/lib/theme.ts`); Tailwind CSS v4 installed via `@tailwindcss/vite` for new work | 4.3 |
+| Styling | Inline style objects driven by design tokens (`src/lib/theme.ts`). Tailwind CSS v4 is wired into the build (`@tailwindcss/vite`, `@import` in `index.css`) but no component uses it | 4.3 |
 | Unit tests | Vitest | 5.1 |
 | Linting | oxlint (react, typescript, oxc plugins; `rules-of-hooks` = error) | 1.81 |
 | Fonts | Google Fonts: **Outfit** (display), **Manrope** (body), **JetBrains Mono** (numbers/IDs) | — |
 | Charts | Hand-built inline **SVG** polylines (no chart library) | — |
 | Routing | Hash URLs mirrored from app state (`src/state/route.ts`); no router dependency | — |
-| Persistence | `localStorage`: demo session (`nct.session`) and strategies (`nct.strategies`, versioned) | — |
+| Persistence | `localStorage`: demo session (`nct.session`), per-user strategies (`nct.strategies:<email>`, versioned, shape-checked) and the audit ledger (`nct.ledger:<email>`, SHA-256 chained via `crypto.subtle`) | — |
 | Runtime deps | Only `react` + `react-dom` | — |
 
 **Scripts**
@@ -44,7 +44,7 @@ npm run preview  # serve the production build
 ```
 
 **Build health (verified 7 Dec 2026):** `tsc -b` passes · `oxlint` 0 warnings ·
-`vitest` 157/157 tests pass (7 files) · `vite build` succeeds (JS 432 kB / 123 kB gzip, CSS 9 kB).
+`vitest` 215/215 tests pass (12 files) · `vite build` succeeds (JS 427 kB / 124 kB gzip, CSS 9 kB).
 
 ---
 
@@ -54,7 +54,7 @@ npm run preview  # serve the production build
 src/
 ├── main.tsx                 Entry: reads URL flags → <App {...props}/>
 ├── App.tsx                  Picks which screen/flow to render from app state
-├── index.css                Fonts, Tailwind import, base styles, keyframes (fadein, blip)
+├── index.css                Fonts, Tailwind import (unused by components), base styles, keyframes
 ├── state/
 │   ├── useApp.ts            ★ ALL app state + derived view-model (single hook)
 │   ├── types.ts             AppState, AppProps, CondDraft, Stage, Screen, BrokerStep…
@@ -63,37 +63,43 @@ src/
 │   ├── condEdit.ts          Editor helpers: draft ↔ condition, numeric field text, pickers
 │   ├── strategy.ts          ★ StrategySpec / Strategy, specHash, sentence, pure helpers
 │   ├── strategyValidate.ts  validateSpec(): whole-strategy errors + warnings
-│   ├── strategyStore.ts     StrategyRepo: guarded, versioned localStorage + in-memory
+│   ├── strategyStore.ts     Per-user keys, guarded versioned load/save, backups, delete/move
+│   ├── strategyShape.ts     Shape checks for stored strategies and runs
+│   ├── userData.ts          Loading a user: samples (genuine paper runs), reconciling Algo-IDs
+│   ├── ledger.ts            ★ Audit ledger: decisions → entries, SHA-256 chain, verifyChain, CSV
+│   ├── useLedger.ts         Appends ledger entries as strategies change (ordered, async hashing)
+│   ├── notifications.ts     Notifications derived from ledger entries
 │   ├── strategyForm.ts      Builder form ↔ StrategySpec
 │   ├── lifecycle.ts         ★ transition(): draft → paper_running → paper_complete → live ↔ paused
-│   ├── usePaperRunner.ts    Steps running paper/live runs; shared FixtureFeed
+│   ├── usePaperRunner.ts    Steps running paper/live runs, offline gap policy; shared FixtureFeed
 │   ├── paperClock.ts        Wall clock, or dev-only ?paperSpeed=N simulated clock
 │   ├── route.ts             State ↔ hash URL, route guard, page titles
 │   ├── propsFromUrl.ts      Query-string → AppProps (variants / debug flags)
-│   └── *.test.ts            conditions, condEdit, route, strategy, lifecycle
+│   └── *.test.ts            conditions, condEdit, route, strategy, lifecycle, userData,
+│                            controls, ledger, truth, useApp
 ├── engine/                  ★ Pure, deterministic engine (no clock, randomness or storage)
 │   ├── types.ts             Bar, PaperRun, PaperEvent, PaperPosition, PaperTrade
 │   ├── indicators.ts        12 indicators as bar-aligned series with warm-up nulls; warmupBars()
 │   ├── evaluate.ts          evaluateCondition / evaluateEntry with plain-English reasons
-│   ├── market.ts            IST session, stub holidays, square-off window, trading days
+│   ├── market.ts            IST + timeframe constants, session, stub holidays, trading days
 │   ├── feed.ts              MarketFeed interface + deterministic FixtureFeed
 │   ├── sizing.ts            Explainable risk/ATR sizing
 │   ├── costs.ts             Slippage + labelled cost assumptions
 │   ├── compliance.ts        Pre-trade checks shared by paper and live
-│   ├── paper.ts             createPaperRun, stepPaperRun, buildReport
+│   ├── paper.ts             createPaperRun, stepPaperRun, applyGap, closeOutPosition, buildReport
 │   └── *.test.ts            indicators/evaluator, paper engine
 ├── data/
 │   ├── instruments.ts       The instrument list (only source for symbol validation)
-│   └── mock.ts              Sample strategies (as Strategy objects) + notifications
+│   └── mock.ts              Sample strategies (as Strategy objects)
 ├── lib/
 │   ├── theme.ts             Design tokens: colours (C), font families (F), shadows, caps()
-│   ├── format.ts            rng() Lehmer PRNG, inr() Indian rupee grouping, priceOf()
-│   ├── session.ts           load/save/clearSession (guarded localStorage), nameFromEmail()
+│   ├── format.ts            numIN/rupees/inr/signedRupees/fmtValue, istDate/istClock, rng(), priceOf()
+│   ├── session.ts           load/save/clearSession, hasBrokerAccess, nameFromEmail()
 │   └── useMediaQuery.ts     Responsive hook (inline styles can't use @media)
 ├── components/
 │   ├── Chrome.tsx           Top nav bar, account menu, notification panel, connection-lost banner
 │   ├── ui.tsx               Primitives: Label, Eyebrow, Section, TextField, SelectField,
-│   │                        Segmented, Toggle, Sentence, PrimaryBtn, LinkBtn, BackLink, StatTile
+│   │                        Segmented, Toggle, Sentence, PrimaryBtn, LinkBtn, BackLink, Banner
 │   └── Hoverable.tsx        HoverBtn / HoverDiv (hover styles + keyboard access for clickable cards)
 └── screens/
     ├── Auth.tsx             Sign up / Log in
@@ -119,7 +125,7 @@ view-model (labels, booleans, click handlers). Screens are purely presentational
   | --- | --- |
   | `#/login`, `#/signup` | Auth forms (`#/` or no hash: log in when signed out, the app when signed in) |
   | `#/broker`, `#/broker/authorise`, `#/broker/connected` | Broker onboarding |
-  | `#/strategies`, `#/builder`, `#/monitor`, `#/audit`, `#/settings` | App screens |
+  | `#/strategies`, `#/builder/<id>`, `#/monitor/<id>`, `#/audit`, `#/settings` | App screens (the builder and monitor carry the strategy id; an unknown id goes to `#/strategies`) |
 
 - **Back / forward / refresh / deep links work.** The URL is pushed on navigation. Leaving
   the login form, sign-up form or broker hand-off *replaces* that history entry, so Back
@@ -127,8 +133,8 @@ view-model (labels, booleans, click handlers). Screens are purely presentational
 - **Route guard:** signed-out visitors are sent to log in; signed-in users skip the auth
   forms; a new account must connect a broker before the app opens; the later broker steps
   need a broker picked first.
-- **First load priority:** URL hash → explicit `?stage=` (debug override) → saved session
-  (app) → **log in**. There is no landing page.
+- **First load priority:** URL hash → `?stage=` (dev builds only; the guard still applies) →
+  saved session (app) → **log in**. There is no landing page.
 - Page `<title>` follows the route (e.g. "Live Monitor · NoCodeTrader").
 - Hash URLs (not paths) so the build runs on any static host without rewrite rules.
 
@@ -137,6 +143,12 @@ or with the dev-only `?paperSpeed=N` a clock N× faster that skips closed-market
 steps every running paper run and live run through the engine. The Live Monitor feed,
 position, P&L and charts are derived from those runs, so nothing is scripted. The engine emits
 nothing outside market hours.
+
+**Offline policy (no backfill):** runs advance only while the app is open. When a run's cursor
+is more than two minutes behind and market time was missed, the runner logs one `gap` event
+("The app was closed from X to Y…"), closes an open position at the first available price
+(`gap_exit`), marks the interrupted session so it doesn't count as a trading day, and continues
+from now. A session counts only if the app evaluated it from open to close.
 
 **Determinism:** the engine is pure (time, market data and session are passed in) and the
 fixture feed is seeded per symbol and day, so the same inputs always replay to identical
@@ -243,41 +255,45 @@ events.
 - **Decision feed** from the run's `PaperEvent`s: Market open/close, Scan (with the reason, e.g.
   "RSI(14) was 28.4, below your 30"), Signal, Validation, Sizing, Compliance, Order, Exit and
   every Rejected event
-- **Position card** from `PaperPosition` (qty, entry price, last price, net P&L after costs
-  including unrealised) and an **intraday chart** of the last session with the entry marked
+- **Position card**: Long / Short / Flat from the position, **Net P&L (run)** with realised and
+  unrealised shown separately, qty, entry and last price; an **intraday chart** labelled with
+  its real date, with the entry marked
+- Market state: "Market open" or "Market closed · opens <date, time> IST"; the run note
+  "Paper runs advance only while the app is open."
 - Empty state; single-column layout below 900 px
 
 ### 3.8 Audit Log (`Audit.tsx`)
-- Every fill, exit and rejection from paper and live runs, newest first, each with its
-  written reason and a **mode** (`paper` / `live`)
-- Rejection reasons: outside time window, square-off window (15:00–15:30), duplicate guard
-  (30 s), position already open, risk-ceiling breach, quantity below one share, not enough
-  capital, failed pre-trade check
-- **Filters**: date (from the data), decision, symbol, plus clear. Filters move above the table
-  below 1100 px
-- **List view** (expandable rows with mode, strategy, decision, reason, order, Algo-ID) and
-  **Grid view**
-- **Export CSV** of the filtered rows (`nocodetrader-audit-log.csv`); empty state
+- Rows come from the **audit ledger** (`nct.ledger:<email>`), not from strategy objects:
+  signals, rejections (repeats coalesced), simulated fills, exits (incl. manual and gap
+  exits), gaps, paper start/stop/complete, activation, pause, resume, edit. No scans.
+  Stopping, editing or deleting a strategy never touches it
+- Header: "Tamper-evident ledger stored in this browser…" and **Ledger integrity: verified /
+  broken at #n** (or "unchained" without `crypto.subtle`)
+- Columns: timestamp (with year), **Mode**, symbol, event, decision (Executed / Rejected /
+  Logged), real qty, checks ("n/a" on exits), **Order ref (simulated)**
+- **Filters**: date, decision, **mode**, symbol, plus clear
+- **List view** and **Grid view**; **Export CSV** with seq, mode, prev_hash and hash
 
 ### 3.9 Account & Settings (`Settings.tsx`)
 - "Back to <previous screen>" link
 - **Profile**: name / email, **Edit profile** (inline form, validated, saved to the session),
   **Log out**
-- **Broker connection**: summary, connect another broker, **disconnect with confirmation**
-  (marks the connection lost and pauses all strategies)
-- **Security**: **Change password** (inline form: current / new / confirm, validated; demo
-  only, nothing is stored), 2FA "Always on · verified"
-- **Notification preferences**: trade executed / signal rejected / strategy paused toggles
-- **Danger zone**: **Deactivate all** strategies; **Delete account** (type `DELETE` to arm;
-  clears the session and returns to sign up)
+- **Broker connection**: broker name and link time from the session (IP and 2FA "not checked:
+  no broker API yet"), connect another broker, **disconnect with confirmation** (saved in the
+  session, survives a refresh, pauses every live strategy)
+- **Security**: **Change password** (demo only, nothing is stored); 2FA "Not available yet"
+- **Notification preferences**: filter the in-app notifications (executed / rejected / paused)
+- **Danger zone**: **Deactivate all** (a real pause of every live strategy, closing open
+  positions first); **Delete account** (type `DELETE`; removes the session, strategies and
+  ledger stored in this browser)
 
 ### 3.10 Variants / debug flags (`propsFromUrl.ts`)
 | Param | Effect |
 | --- | --- |
-| `?stage=signup\|login\|broker\|app` | Open on that flow when the URL has no `#/…` route (overrides saved session; dropped from the URL afterwards) |
+| `?stage=signup\|login\|broker\|app` | Dev only: open on that flow when the URL has no `#/…` route (the guard still applies) |
 | `?empty=1` | Zero-data Strategies / Monitor / Audit |
 | `?offline=1` | Start with the broker session down |
-| `?ghost=0` | Hide ghost numerals behind stat tiles |
+| `?ghost=0` | Hide ghost numerals |
 | `?pills=0` | Plain sentences without value pills |
 | `?paperSpeed=N` | Dev only: run paper/live strategies N× faster, skipping closed-market hours |
 
@@ -297,7 +313,13 @@ events.
   compliance, deterministic replay, a 3-day run and its report
 - `lifecycle.test.ts`: transitions, re-activation by spec hash, locking, form ↔ spec,
   paper clock, runner
-- 157 tests, all passing
+- `userData.test.ts`: per-user store, load validation, samples, Algo-ID reconciling, `?stage=`
+- `controls.test.ts`: manual exits on pause/edit/deactivate-all, offline gap policy
+- `ledger.test.ts`: coalescing, hash chain, tamper detection, survival across lifecycle and
+  restart, backups, CSV columns, the run event cap
+- `truth.test.ts`: ledger notifications, status labels, short-sell wording
+- `useApp.test.ts`: initial state, routes with ids, session writes, shared formatters
+- 215 tests in 12 files, all passing
 
 ---
 
@@ -305,13 +327,16 @@ events.
 (Modelled on India's SEBI retail algo-trading framework.)
 - **Algo-ID** tagging on every order
 - **Static IP whitelisting**
-- **Mandatory 2FA / TOTP**, with a fresh session each trading day and daily broker session expiry
+- **Mandatory 2FA / TOTP** (planned; broker logins are simulated, so nothing is checked yet)
 - **Pre-trade checks** (4): broker account active, IP whitelisted, 2FA valid, Algo-ID attached
-- **Risk controls**: per-trade ₹ ceiling (reject, never silently resize), ATR-adjusted sizing,
-  duplicate-signal guard (30 s), one open position per strategy, run-time windows, intraday
-  square-off block (15:00) and forced square-off (15:15)
+  (marked "simulated" in paper runs)
+- **Risk controls**: per-trade ₹ ceiling on the planned loss incl. slippage and costs (reject,
+  never silently resize; a gap past the stop is flagged), ATR-adjusted sizing, one open position
+  per strategy, run-time windows, intraday square-off block (15:00) and forced square-off (15:15);
+  SELL entries are intraday short-sells
 - **Paper trading before live**: at least 3 full trading days on paper, bound to the exact spec
-- **Append-only audit log** with 5-year retention and reasoning for every decision
+- **Append-only, hash-chained audit ledger** with reasoning for every decision, stored in this
+  browser (permanent server-side retention arrives with the backend)
 
 ---
 
@@ -339,7 +364,14 @@ events.
 | `0a89454` | 7 Dec 2026 | Paper run phase 2: indicator library and condition evaluator |
 | `f93b5ad` | 7 Dec 2026 | Paper run phase 3: paper-run engine, calendar, feed, sizing, costs |
 | `2f3f071` | 7 Dec 2026 | Paper run phase 4: strategies, lifecycle and paper runner wired into the app |
-| (phase 5) | 7 Dec 2026 | Paper run phase 5: cleanup and docs |
+| `fdcc134` | 7 Dec 2026 | Paper run phase 5: cleanup and docs |
+| `d0c7e48` | 7 Dec 2026 | Landing page removed; signed-out visitors land on log in |
+| `bc70b3b` | 7 Dec 2026 | Fixes 1: per-user store, load validation, verified samples, 64-bit spec hash |
+| `2f305b0` | 7 Dec 2026 | Fixes 2: engine correctness (planned-loss sizing, bar exits, latched crosses) |
+| `881f9b3` | 7 Dec 2026 | Fixes 3: lifecycle controls, offline gap policy, strategy ids in the URL |
+| `0ca81ab` | 7 Dec 2026 | Fixes 4: append-only SHA-256 chained audit ledger |
+| `448340e` | 7 Dec 2026 | Fixes 5: truthful monitor, ledger notifications, no hard-coded broker values |
+| (fixes 6) | 7 Dec 2026 | Fixes 6: dead code removed, shared formatters/constants, tests, docs |
 
 ---
 
@@ -355,11 +387,12 @@ events.
 - ❌ The holiday calendar is a stub; cost rates are labelled assumptions
 - ❌ No UI to delete or duplicate strategies (model helpers exist); paper capital isn't editable
 - ⚠️ Validation issues, paper progress and the report are plain text until the UI pass
-- ❌ Notification delivery (email) is UI-only; notifications are fixtures
+- ❌ No email delivery; notifications are in-app only (generated from the ledger)
 - ❌ No end-to-end tests in the repo (flows were verified with a throwaway Playwright script)
-- ⚠️ Styling is mostly inline (faithful to the mockup); Tailwind is installed but largely unused
-- ⚠️ `src/assets/react.svg`, `vite.svg` and `hero.png` are leftover Vite template assets
-- ⚠️ The selected Live Monitor strategy isn't in the URL
+- ⚠️ Styling is inline (faithful to the mockup); Tailwind is wired in but unused
+- ⚠️ The audit ledger lives in one browser: truncating its newest entries can't be detected
+  without a server copy
+- ⚠️ Runs only advance while the app is open (gaps are logged, never backfilled)
 
 ## 7. Suggested next steps
 1. UI pass for the paper-run workflow (validation, progress, report)
@@ -371,14 +404,35 @@ events.
 
 ---
 
-## 8. Changelog: landing page removed (7 Dec 2026)
+## 8. Changelog: audit fixes, phases 1–6 (7 Dec 2026)
+
+Fixes for the findings in the read-only audit (`errors.md`, kept out of the repo):
+1. **Data**: strategies are stored per user (`nct.strategies:<email>`), shape-checked on load,
+   unreadable or newer data backed up instead of dropped; samples carry genuine paper runs;
+   64-bit spec hash; `?stage=` is dev-only and guarded.
+2. **Engine**: the risk ceiling bounds the planned loss (both legs' slippage plus costs);
+   exits use the closed bar's high/low (gaps fill at the open, stop wins ties); crosses count
+   once; completed bars only; whole-rupee and window validation.
+3. **Lifecycle**: pause / deactivate-all / edit close an open position as `manual_exit`;
+   deactivate-all and disconnect are persisted; offline gap policy (no backfill); strategy ids
+   in the URL.
+4. **Audit ledger**: append-only, SHA-256 chained, per user, decisions only, integrity shown,
+   CSV with seq/mode/hash; run events capped at 2000; storage errors surfaced.
+5. **Truth in the UI**: Net P&L (run) with realised/unrealised, Long/Short/Flat, market-closed
+   state, ledger-driven notifications, no hard-coded broker values, outdated paper run label,
+   short-sell wording, copy sweep.
+6. **Cleanup**: template assets, `StatTile` and the unused `startStage` default deleted; IST and
+   timeframe constants live in `engine/market.ts`, ₹/number/date formatting in `lib/format.ts`;
+   the two `Sizing` types are now `SizingMode` (form) and `SizingRule` (spec).
+
+## 9. Changelog: landing page removed (7 Dec 2026)
 
 - The marketing landing page (`Landing.tsx`) and the `landing` stage are gone
 - Signed-out visitors (first visit, `#/`, or any app URL) land on **Log in**, which links to
   **Create an account**; log out also returns to Log in; deleting the account opens sign up
 - Auth no longer has a "Back to home" link; `?stage=landing` is no longer accepted
 
-## 9. Changelog: paper run replaces the simulated backtest (7 Dec 2026)
+## 10. Changelog: paper run replaces the simulated backtest (7 Dec 2026)
 
 - The seeded backtest (`backtest.ts`, `Backtest` types, range switch, stale flag) is gone
 - **Strategy model** (`StrategySpec` / `Strategy`) with a whole-spec hash, stored in
@@ -398,7 +452,7 @@ events.
 - Exit rules no longer disappear when their panel is hidden; one AND/OR join per strategy
 - Dev-only `?paperSpeed=N` to watch a full paper run in minutes
 
-## 10. Changelog: navigation & UI fixes (7 Dec 2026)
+## 11. Changelog: navigation & UI fixes (7 Dec 2026)
 
 **Navigation**
 - Browser back / forward now work on every page (hash routing via `src/state/route.ts`)

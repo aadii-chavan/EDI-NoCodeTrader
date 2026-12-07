@@ -8,6 +8,7 @@
  * hardcoding indicator names, so the builder UI, the sentence generator and
  * validation all stay in step.
  */
+import { fmtValue } from '../lib/format'
 
 /* ───────────────────────────── types ───────────────────────────── */
 
@@ -510,11 +511,7 @@ export function hash64(value: unknown): string {
 /** One run of a plain-language sentence; `pill` marks a user-chosen value. */
 export type SentencePart = { t: string; pill: boolean }
 
-function fmtNum(n: number, kind: ValueKind | null): string {
-  if (!Number.isFinite(n)) return '—'
-  const s = n.toLocaleString('en-IN', { maximumFractionDigits: 2 })
-  return kind === 'price' ? '₹' + s : s
-}
+const fmtNum = (n: number, kind: ValueKind | null) => fmtValue(n, kind, true)
 
 /** "EMA(20)", "lower Bollinger Band(20, 2)", "MACD(12, 26, 9) signal line", "price". */
 export function indicatorLabel(op: IndicatorOperand): string {

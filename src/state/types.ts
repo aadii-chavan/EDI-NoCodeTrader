@@ -4,7 +4,8 @@ import type { Strategy } from './strategy'
 export type Stage = 'app' | 'signup' | 'login' | 'broker'
 export type Screen = 'strategies' | 'builder' | 'monitor' | 'audit' | 'settings'
 export type BrokerStep = 'select' | 'oauth' | 'done'
-export type Sizing = 'auto' | 'fixed'
+/** The builder's sizing choice (the form field). */
+export type SizingMode = 'auto' | 'fixed'
 export type Density = 'list' | 'grid'
 
 /**
@@ -30,7 +31,7 @@ export type AppProps = {
    * Which flow the app opens on. Left unset, a returning visitor with a saved
    * session opens the app and everyone else gets the log-in form.
    */
-  startStage: Stage
+  startStage?: Stage
   /** Render the zero-data variants of Strategies / Monitor / Audit. */
   emptyState: boolean
   /** Start with the broker session down. */
@@ -94,7 +95,7 @@ export type AppState = {
   days: Record<string, boolean>
   side: 'BUY' | 'SELL'
   actionSymbol: string
-  sizing: Sizing
+  sizing: SizingMode
   qty: string
   exitOpen: boolean
   tpOn: boolean; tp: string

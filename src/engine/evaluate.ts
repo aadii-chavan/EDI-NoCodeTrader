@@ -19,15 +19,12 @@ import {
 } from '../state/conditions'
 import type { Operand, StrategyCondition, ValueKind } from '../state/conditions'
 import type { StrategySpec } from '../state/strategy'
-import { numIN } from '../lib/format'
+import { fmtValue } from '../lib/format'
 
 export type BarsBySymbol = Record<string, Bar[]>
 export type ConditionResult = { pass: boolean; text: string }
 
-function fmt(n: number, kind: ValueKind | null): string {
-  const s = numIN(n, kind === 'price' ? 2 : 0, 2)
-  return kind === 'price' ? '₹' + s : s
-}
+const fmt = (n: number, kind: ValueKind | null) => fmtValue(n, kind)
 
 /** The operand as a series aligned to `bars`, multiplier applied. */
 function operandSeries(op: Operand, bars: Bar[]): Series {

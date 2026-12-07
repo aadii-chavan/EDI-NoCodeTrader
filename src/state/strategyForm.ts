@@ -5,7 +5,7 @@
 import { draftOf } from './condEdit'
 import type { Join, StrategyCondition } from './conditions'
 import type { StrategySpec } from './strategy'
-import type { CondDraft, Sizing } from './types'
+import type { CondDraft, SizingMode } from './types'
 
 export const FORM_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const
 /** Mon..Fri -> JS getDay numbers. */
@@ -20,7 +20,7 @@ export type StrategyForm = {
   days: Record<string, boolean>
   side: 'BUY' | 'SELL'
   actionSymbol: string
-  sizing: Sizing
+  sizing: SizingMode
   qty: string
   /** UI only: whether the exit-rules panel is expanded. Never affects the spec. */
   exitOpen: boolean

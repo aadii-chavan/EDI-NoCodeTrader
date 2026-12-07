@@ -15,7 +15,8 @@ export const DEFAULT_PAPER_CAPITAL = 500000
 export const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 export const TRADING_WEEKDAYS = [1, 2, 3, 4, 5]
 
-export type Sizing = { mode: 'auto' } | { mode: 'fixed'; qty: number }
+/** How a strategy sizes its trades (stored in the spec). */
+export type SizingRule = { mode: 'auto' } | { mode: 'fixed'; qty: number }
 
 export type TimeWindow = {
   /** 'HH:MM', IST. */
@@ -32,7 +33,7 @@ export type StrategySpec = {
   join: Join
   /** null = run all session. */
   window: TimeWindow | null
-  action: { side: 'BUY' | 'SELL'; symbol: string; sizing: Sizing }
+  action: { side: 'BUY' | 'SELL'; symbol: string; sizing: SizingRule }
   /** null = off. Independent of whether any UI panel is open. */
   exits: { takeProfitPct: number | null; stopLossPct: number | null }
   /** Maximum ₹ at risk per trade. */

@@ -27,6 +27,7 @@ import type { ComplianceContext } from './compliance'
 import {
   FORCE_CLOSE_MIN, MARKET_CLOSE_MIN, MARKET_OPEN_MIN, MINUTE_MS, hhmmToMinutes, inSquareOffWindow,
   istDayStart, istParts, istTime, isTradingDay, nextMarketOpen,
+  TIMEFRAME_MINUTES,
 } from './market'
 import { DEFAULT_LOOKBACK, comparatorSpec } from '../state/conditions'
 import type { Operand, StrategyCondition, Timeframe } from '../state/conditions'
@@ -47,7 +48,7 @@ export const MAX_SCAN_EVENTS = 200
 const HISTORY_PAD = 30
 const HISTORY_MULT = 4
 
-const TF_MINUTES: Record<Timeframe, number> = { '1m': 1, '5m': 5, '15m': 15, '1h': 60, '1D': 0 }
+const TF_MINUTES: Record<Timeframe, number> = TIMEFRAME_MINUTES
 
 const money = rupees
 const signed = (n: number) => (n >= 0 ? '+' : '−') + money(Math.abs(n))

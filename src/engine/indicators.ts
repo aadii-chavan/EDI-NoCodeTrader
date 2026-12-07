@@ -10,13 +10,12 @@
  * - VWAP resets at each IST trading session (calendar day in IST).
  */
 import type { Bar } from './types'
+import { DAY_MS, IST_OFFSET_MS } from './market'
 import { indicatorSpec } from '../state/conditions'
 import type { IndicatorId, IndicatorOperand } from '../state/conditions'
 
 export type Series = (number | null)[]
 
-const IST_OFFSET_MS = 330 * 60 * 1000
-const DAY_MS = 86_400_000
 
 const nulls = (n: number): Series => new Array<number | null>(n).fill(null)
 

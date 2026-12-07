@@ -2,6 +2,7 @@
  * Pure edits on a builder condition draft. Every function returns a new draft;
  * useApp wires them to the condition card's inputs.
  */
+import { numIN } from '../lib/format'
 import {
   comparatorSpec, comparatorsFor, defaultCompare, defaultOperand, defaultRule, indicatorSpec,
   normalizeExtras, parseNum, validateCondition, valueKindOf,
@@ -80,7 +81,7 @@ export function fieldText(d: CondDraft, field: string): string {
   if (raw !== undefined) return raw
   const n = readNumber(d.cond, field)
   if (n === undefined) return ''
-  return grouped(d.cond, field) ? n.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : String(n)
+  return grouped(d.cond, field) ? numIN(n, 0, 2) : String(n)
 }
 
 /** Records the typed text; the condition only takes it once it parses as a number. */

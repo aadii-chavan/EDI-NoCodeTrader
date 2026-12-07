@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { INSTRUMENTS } from '../data/instruments'
-import { inr, priceOf, rupees, numIN } from '../lib/format'
+import { inr, istClock, istDate, priceOf, rupees, numIN } from '../lib/format'
 import { clearSession, hasBrokerAccess, loadSession, nameFromEmail, saveSession } from '../lib/session'
 import type { Session } from '../lib/session'
 import { isMarketOpen, istDayStart, nextMarketOpen } from '../engine/market'
@@ -45,9 +45,7 @@ const FEED_SHOWN = 40
 
 const newId = () => `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 
-const IST_TIME: Intl.DateTimeFormatOptions = { hour12: false, timeZone: 'Asia/Kolkata' }
-const istClock = (t: number) => new Date(t).toLocaleTimeString('en-IN', IST_TIME)
-const istDay = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
+const istDay = istDate
 
 /** Pauses every live strategy; an open position is closed at the current price first. */
 export function pauseAllLive(s: AppState): AppState {
@@ -155,7 +153,6 @@ export type CondField = {
 }
 
 export const DEFAULT_PROPS: AppProps = {
-  startStage: 'app',
   emptyState: false,
   connectionLost: false,
   ghostDecor: true,
@@ -190,7 +187,7 @@ const INITIAL: AppState = {
 
 type Patch = Partial<AppState> | ((s: AppState) => Partial<AppState>)
 
-const routeOf = (s: AppState): Route => ({
+export const routeOf = (s: AppState): Route => ({
   stage: s.stage, screen: s.screen, brokerStep: s.brokerStep,
   id: s.screen === 'builder' ? s.selectedId : s.screen === 'monitor' ? monitorTarget(s) : null,
 })
@@ -200,7 +197,7 @@ const accessOf = (s: AppState) => ({
 })
 
 /** Puts a (guarded) route into the state: the builder opens the strategy it names, the monitor selects it. */
-function withRoute(s: AppState, r: Route): AppState {
+export function withRoute(s: AppState, r: Route): AppState {
   const next: AppState = { ...s, stage: r.stage, screen: r.screen, brokerStep: r.brokerStep }
   if (next.stage !== 'app') return next
   if (r.screen === 'builder') {
@@ -211,7 +208,7 @@ function withRoute(s: AppState, r: Route): AppState {
 }
 
 /** What the saved session should say for this state (the broker, or a disconnect). */
-const sessionOf = (s: AppState, over: Partial<Session> = {}): Session => ({
+export const sessionOf = (s: AppState, over: Partial<Session> = {}): Session => ({
   name: s.profileName,
   email: s.profileEmail,
   broker: s.connLost === true || !s.brokerLinked ? null : s.brokerName,
@@ -230,7 +227,7 @@ const CLOSE_OVERLAYS: Partial<AppState> = {
  * link, refresh, back/forward into the app) wins; then a dev-only `?stage=`;
  * then the session decides between the app and log in. Always guarded.
  */
-function initialState(propsIn: Partial<AppProps>, session: Session | null, load: UserLoad, owner: string | null, now: number): AppState {
+export function initialState(propsIn: Partial<AppProps>, session: Session | null, load: UserLoad, owner: string | null, now: number): AppState {
   const s: AppState = {
     ...INITIAL,
     strategies: load.strategies, loadNote: load.note, owner, now, readAt: now,
@@ -1190,10 +1187,10 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
         onChange: (v: string) => touch({ sl: v }),
       },
     ],
-    riskText: S.risk.toLocaleString('en-IN'),
+    riskText: numIN(S.risk, 0, 0),
     onRisk: (v: string) => touch({ risk: parseRupees(v) }),
     riskPresets: [1000, 2500, 5000, 10000, 25000].map(v => ({
-      label: '₹' + v.toLocaleString('en-IN'),
+      label: inr(v),
       on: S.risk === v,
       pick: () => touch({ risk: v }),
     })),
@@ -1277,8 +1274,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       ? 'Market open'
       : `Market closed · opens ${istDay(nextOpen)}, ${istClock(nextOpen)} IST`,
     marketOpen,
-    posAvg: pos ? '₹' + pos.entryPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—',
-    posLtp: '₹' + ltp.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    posAvg: pos ? rupees(pos.entryPrice) : '—',
+    posLtp: rupees(ltp),
     pnlText: (pnl >= 0 ? '+' : '−') + inr(Math.abs(pnl)),
     pnlUp: pnl >= 0, pnlDown: pnl < 0,
     ...intraday(selSym, selRun),

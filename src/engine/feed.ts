@@ -8,6 +8,7 @@ import type { Instrument } from '../data/instruments'
 import {
   DAY_MS, MARKET_CLOSE_MIN, MARKET_OPEN_MIN, MINUTE_MS, SESSION_MINUTES, istDayStart, istParts, istTime,
   isMarketOpen, isTradingDay, previousTradingDay,
+  TIMEFRAME_MINUTES,
 } from './market'
 import { rng } from '../lib/format'
 
@@ -22,7 +23,7 @@ export interface MarketFeed {
   getQuote(symbol: string, atTime: number): number | null
 }
 
-const TF_MINUTES: Record<Exclude<Timeframe, '1D'>, number> = { '1m': 1, '5m': 5, '15m': 15, '1h': 60 }
+const TF_MINUTES = TIMEFRAME_MINUTES
 /** How far back (calendar days) intraday getBars will look for history. */
 const MAX_LOOKBACK_DAYS = 800
 /** Most daily bars of history the fixture serves (about eight years). */

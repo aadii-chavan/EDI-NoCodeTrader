@@ -3,11 +3,16 @@
 Plain-English strategy builder for retail algo trading, implemented from the
 `NoCodeTrader.dc.html` design project.
 
-**React 19 + Vite + TypeScript + Tailwind v4.** Front end only. Strategies are
+**React 19 + Vite + TypeScript.** Front end only. Strategies are
 validated by a **paper run**: the real rule logic (`src/engine/`) runs on
 live-style market data with simulated fills, and a strategy can only be
 activated after a completed paper run of that exact strategy. Market data comes
-from a deterministic fixture feed and broker connections are mocked.
+from a deterministic fixture feed and broker connections are simulated. Every
+decision (signals, simulated fills, exits, rejections, pauses) is written to a
+tamper-evident, SHA-256 hash-chained audit ledger stored in this browser.
+Paper runs advance only while the app is open: when it reopens after a gap, the
+run logs the gap, closes any open position at the first price and continues
+from now (no backfill).
 
 ## Run
 
@@ -28,11 +33,12 @@ session means a refresh opens the app directly.
 
 Screens are selected by the `stage` / `screen` state machine in
 `src/state/useApp.ts`. `src/state/route.ts` mirrors that state into a hash URL
-(`#/strategies`, `#/builder`, `#/monitor`, `#/audit`, `#/settings`, `#/login`,
-`#/signup`, `#/broker`, …), so the browser's back / forward buttons, refresh and
+(`#/strategies`, `#/builder/<id>`, `#/monitor/<id>`, `#/audit`, `#/settings`,
+`#/login`, `#/signup`, `#/broker`, …), so the browser's back / forward buttons, refresh and
 deep links all work, with no router dependency. Hash URLs need no server rewrite
 rules, so the build runs on any static host. A guard keeps signed-out visitors
-out of the app and sends new accounts through broker connection first.
+out of the app, sends new accounts through broker connection first, and sends
+an unknown strategy id to `#/strategies`.
 
 Session persistence is `localStorage` via `src/lib/session.ts`; it is demo-only
 and is not authentication. Log out from the account menu (avatar, top right),
@@ -57,10 +63,10 @@ query string instead (see `src/state/propsFromUrl.ts`):
 
 | Param | Effect |
 | --- | --- |
-| `?stage=signup` \| `login` \| `broker` \| `app` | Open on that flow when the URL has no `#/…` route. Overrides the saved session; the param is dropped from the URL once the hash route takes over. |
+| `?stage=signup` \| `login` \| `broker` \| `app` | **Dev only.** Open on that flow when the URL has no `#/…` route; the route guard still applies, so a signed-out visitor never reaches the app. |
 | `?empty=1` | Zero-data variants of Strategies / Monitor / Audit |
 | `?offline=1` | Start with the broker session down |
-| `?ghost=0` | Hide the oversized ghost numerals behind stat tiles |
+| `?ghost=0` | Hide the oversized ghost numerals |
 | `?pills=0` | Render strategy sentences without inline value pills |
 | `?paperSpeed=N` | **Dev only.** Run paper/live strategies on a clock N× faster that skips closed-market hours (e.g. `600` finishes a 3-day paper run in about two minutes) |
 
@@ -69,18 +75,26 @@ query string instead (see `src/state/propsFromUrl.ts`):
 - `src/state/useApp.ts` — all app state and derived view-model. Screens are
   presentational.
 - `src/state/strategy.ts`, `strategyValidate.ts`, `strategyStore.ts`,
-  `lifecycle.ts` — the strategy model, whole-spec validation, persistence
-  (`localStorage` key `nct.strategies`) and the draft → paper run → paper
-  complete → live lifecycle.
-- `src/state/usePaperRunner.ts` — steps running paper and live runs.
+  `strategyShape.ts`, `userData.ts`, `lifecycle.ts` — the strategy model,
+  whole-spec validation, per-user persistence (`nct.strategies:<email>`, checked
+  on load, unreadable data kept under a backup key) and the draft → paper run →
+  paper complete → live ↔ paused lifecycle.
+- `src/state/ledger.ts`, `useLedger.ts`, `notifications.ts` — the audit ledger
+  (`nct.ledger:<email>`: append-only, SHA-256 chained, `verifyChain`, CSV
+  export) and the notifications derived from it.
+- `src/state/usePaperRunner.ts` — steps running paper and live runs, and applies
+  the offline gap policy.
 - `src/engine/` — pure, deterministic engine: indicators, condition evaluator,
   market calendar, fixture feed, sizing, costs, pre-trade checks and
   `stepPaperRun` / `buildReport`.
 - `src/data/instruments.ts` — the instrument list (the only source for symbol
-  validation); `src/data/mock.ts` — sample strategies and notifications.
+  validation); `src/data/mock.ts` — the sample strategies.
+- `src/lib/format.ts` — the one place for ₹ / number / IST date formatting;
+  `src/engine/market.ts` holds the IST and timeframe constants.
 - `src/lib/theme.ts` — design tokens (colors, type families).
 - `src/components/ui.tsx` — shared primitives (fields, segmented controls,
-  toggles, stat tiles, sentence renderer).
+  toggles, banner, sentence renderer).
 
-Styling follows the design's inline-style approach so the port stays
-1:1 with the source; Tailwind is available for new work.
+Styling is inline style objects with design tokens, 1:1 with the design source.
+Tailwind v4 is still wired into the build (`@import "tailwindcss"` in
+`index.css`), but no component uses its classes.
