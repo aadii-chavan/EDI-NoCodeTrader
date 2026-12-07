@@ -1015,8 +1015,8 @@ function ComplianceRail({ app, sticky }: { app: App; sticky: boolean }) {
       >
         <div style={{ font: `700 44px/1 ${F.display}`, letterSpacing: '-.04em' }}>100%</div>
         <div style={{ marginTop: 10, font: `500 12.5px/1.6 ${F.body}`, color: C.muted }}>
-          of signals — executed or rejected — are written to the permanent audit log before any
-          order leaves this device.
+          of decisions — signals, simulated fills, exits and rejections — are written to the
+          tamper-evident audit ledger in this browser. No real orders are sent.
         </div>
         <button
           type="button"

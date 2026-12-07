@@ -33,6 +33,9 @@ export type PaperEvent = {
   title: string
   detail: string
   reason?: RejectReason | ExitReason
+  /** Shares and fill price, on fill and exit events. */
+  qty?: number
+  price?: number
 }
 
 export type PaperPosition = {

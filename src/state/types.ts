@@ -100,7 +100,7 @@ export type AppState = {
   renaming: string | null
   /** Which Live Monitor tab (strategy id) is selected; null = the first one. */
   monitorId: string | null
-  filters: { day: string; decision: string; symbol: string }
+  filters: { day: string; decision: string; mode: string; symbol: string }
   density: Density
   openRow: string | null
   exported: boolean

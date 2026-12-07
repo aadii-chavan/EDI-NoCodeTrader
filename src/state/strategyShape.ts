@@ -76,7 +76,7 @@ export function specOk(v: unknown, strict: boolean): v is StrategySpec {
 
 function eventOk(v: unknown): v is PaperEvent {
   return isObj(v) && str(v.id) && fin(v.at) && oneOf(v.kind, EVENT_KINDS) && str(v.title) && str(v.detail)
-    && (v.reason === undefined || str(v.reason))
+    && (v.reason === undefined || str(v.reason)) && optFin(v.qty) && optFin(v.price)
 }
 
 function positionOk(v: unknown): v is PaperPosition {

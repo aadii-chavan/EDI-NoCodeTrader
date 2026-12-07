@@ -1,9 +1,10 @@
 import { C, F, NEG, POS, shadowSm } from '../lib/theme'
 import { useMediaQuery } from '../lib/useMediaQuery'
+import { Banner } from '../components/ui'
 import { HoverBtn, HoverDiv } from '../components/Hoverable'
 import type { App } from '../state/useApp'
 
-const GRID = '124px 92px minmax(0,1.25fr) 100px 56px minmax(0,1.05fr) 116px'
+const GRID = '150px 50px 92px minmax(0,1.25fr) 92px 50px minmax(0,.9fr) 116px'
 
 export function Audit({ app }: { app: App }) {
   // Below this the sidebar would squeeze the table into a horizontal scroll,
@@ -16,6 +17,12 @@ export function Audit({ app }: { app: App }) {
       {app.auditFull && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>
           <Header app={app} />
+          {app.ledgerRecovered && (
+            <Banner>
+              The stored ledger couldn't be read. It was kept unchanged under a backup key and a new
+              chain started.
+            </Banner>
+          )}
           <div
             style={{
               display: 'grid',
@@ -71,8 +78,8 @@ function EmptyState({ app }: { app: App }) {
             margin: '18px auto 0', maxWidth: 430, font: `500 14px/1.7 ${F.body}`, color: C.muted,
           }}
         >
-          The log fills itself the moment a strategy goes live. Every signal it sees — executed or
-          rejected — lands here permanently.
+          The log fills itself once a paper run or a live strategy starts deciding. Every signal,
+          fill, exit and rejection is recorded here, in this browser.
         </p>
         <button
           type="button"
@@ -131,7 +138,11 @@ function Header({ app }: { app: App }) {
                 fill="none" stroke="#8b877c" strokeWidth="1.3"
               />
             </svg>
-            Append-only — records cannot be edited or deleted, by you or by us.
+            Tamper-evident ledger stored in this browser. Permanent server-side retention arrives with
+            the backend.
+          </span>
+          <span style={{ font: `600 12px/1.5 ${F.body}`, color: app.integrityBroken ? '#8d3120' : C.muted }}>
+            {app.integrity}
           </span>
         </div>
       </div>
@@ -277,21 +288,23 @@ function Filters({ app, narrow }: { app: App; narrow: boolean }) {
   )
 }
 
-function DecisionChip({ executed }: { executed: boolean }) {
+function DecisionChip({ decision }: { decision: string }) {
+  const executed = decision === 'Executed'
+  const logged = decision === 'Logged'
   return (
     <span
       style={{
         display: 'inline-flex', alignItems: 'center', gap: 7,
-        font: `600 12px/1.4 ${F.body}`, color: executed ? POS : NEG, whiteSpace: 'nowrap',
+        font: `600 12px/1.4 ${F.body}`, color: logged ? C.muted : executed ? POS : NEG, whiteSpace: 'nowrap',
       }}
     >
       <span
         style={{
           width: 5, height: 5, borderRadius: '50%', flex: 'none',
-          background: executed ? C.green : NEG,
+          background: logged ? C.faint : executed ? C.green : NEG,
         }}
       />
-      {executed ? 'Executed' : 'Rejected'}
+      {decision}
     </span>
   )
 }
@@ -331,7 +344,7 @@ function ListView({ app }: { app: App }) {
 
         {app.rows.map(r => (
           <div
-            key={r.ts}
+            key={r.key}
             style={{
               borderBottom: `1px solid ${C.line2}`,
               background: r.bg,
@@ -351,6 +364,7 @@ function ListView({ app }: { app: App }) {
                 <span style={{ color: C.faint }}>{r.tsDate}</span>{' '}
                 <span style={{ color: C.soft }}>{r.tsTime}</span>
               </div>
+              <div style={{ font: `600 11px/1.4 ${F.body}`, color: C.muted }}>{r.mode}</div>
               <div
                 style={{
                   font: `600 12px/1.4 ${F.mono}`, letterSpacing: '-.01em', color: C.ink,
@@ -361,7 +375,7 @@ function ListView({ app }: { app: App }) {
               </div>
               <div style={{ font: `500 13px/1.4 ${F.body}`, color: C.ink }}>{r.signal}</div>
               <div>
-                <DecisionChip executed={r.executed} />
+                <DecisionChip decision={r.decision} />
               </div>
               <div style={{ font: `600 12.5px/1.4 ${F.mono}`, color: C.ink, textAlign: 'right' }}>
                 {r.qty}
@@ -461,7 +475,7 @@ function ListView({ app }: { app: App }) {
                 font: `500 10px/1.4 ${F.mono}`, letterSpacing: 0, textTransform: 'none',
               }}
             >
-              Append-only ledger · hash-chained
+              Append-only ledger in this browser · SHA-256 chained
             </span>
           </div>
         )}
@@ -480,7 +494,7 @@ function GridView({ app }: { app: App }) {
       >
         {app.rows.map(r => (
           <HoverDiv
-            key={r.ts}
+            key={r.key}
             onClick={r.toggle}
             hover={{ borderColor: 'rgba(20,20,15,.28)' }}
             style={{
@@ -506,19 +520,19 @@ function GridView({ app }: { app: App }) {
                 style={{
                   display: 'inline-flex', alignItems: 'center', gap: 7, padding: '5px 11px',
                   borderRadius: 999,
-                  background: r.executed ? '#eafbc9' : '#fdf1ed',
-                  border: `1px solid ${r.executed ? '#bfe479' : '#e8c0b4'}`,
+                  background: r.executed ? '#eafbc9' : r.rejected ? '#fdf1ed' : '#f4f2ec',
+                  border: `1px solid ${r.executed ? '#bfe479' : r.rejected ? '#e8c0b4' : C.line2}`,
                   font: `700 9px/1.3 ${F.body}`, letterSpacing: '.11em',
-                  textTransform: 'uppercase', color: r.executed ? C.greenInk : '#8d3120',
+                  textTransform: 'uppercase', color: r.executed ? C.greenInk : r.rejected ? '#8d3120' : C.muted,
                 }}
               >
                 <span
                   style={{
                     width: 5, height: 5, borderRadius: '50%',
-                    background: r.executed ? C.green : NEG,
+                    background: r.executed ? C.green : r.rejected ? NEG : C.faint,
                   }}
                 />
-                {r.executed ? 'Executed' : 'Rejected'}
+                {r.decision} · {r.mode}
               </span>
             </div>
             <div

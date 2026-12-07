@@ -103,11 +103,24 @@ function isEvaluationMinute(spec: StrategySpec, minuteOfDay: number): boolean {
 }
 
 /** Appends an event to a run copy (mutates `run`), and to `out` when given. */
+/** At most this many events are kept per run; the audit ledger keeps the decisions. */
+export const MAX_RUN_EVENTS = 2000
+
+/** Trims a run's events to MAX_RUN_EVENTS, dropping the oldest scans first, then the oldest of anything. */
+export function capEvents(run: PaperRun): void {
+  const over = run.events.length - MAX_RUN_EVENTS
+  if (over <= 0) return
+  let drop = over
+  let events = run.events.filter(e => (e.kind === 'scan' && drop > 0 ? (drop--, false) : true))
+  if (events.length > MAX_RUN_EVENTS) events = events.slice(events.length - MAX_RUN_EVENTS)
+  run.events = events
+}
+
 function emitTo(
   run: PaperRun, out: PaperEvent[] | null, at: number, kind: PaperEvent['kind'], title: string, detail: string,
-  reason?: PaperEvent['reason'],
+  reason?: PaperEvent['reason'], fill?: { qty: number; price: number },
 ) {
-  const e: PaperEvent = { id: `${at}-${run.seq}`, at, kind, title, detail, ...(reason ? { reason } : {}) }
+  const e: PaperEvent = { id: `${at}-${run.seq}`, at, kind, title, detail, ...(reason ? { reason } : {}), ...(fill ?? {}) }
   run.seq += 1
   run.events.push(e)
   out?.push(e)
@@ -144,7 +157,7 @@ function closePositionIn(
   run.position = null
   emitTo(run, out, at, 'exit', `${EXIT_LABEL[why]} — ${exitSide === 'SELL' ? 'sold' : 'bought back'} ${p.qty} × ${p.symbol} at ${money(px)}`,
     `${how} ${money(level)} with ${exitSide === 'SELL' ? '−' : '+'}slippage. Gross ${signed(trade.grossPnl)}, costs ${money(costs)}, net ${signed(net)}.`
-    + (overCeiling ? ` The loss exceeded your ${money(spec.riskCeiling)} ceiling: the price gapped past the stop.` : ''), why)
+    + (overCeiling ? ` The loss exceeded your ${money(spec.riskCeiling)} ceiling: the price gapped past the stop.` : ''), why, { qty: p.qty, price: px })
 }
 
 /** The price an out-of-band close uses at `at`: the quote, or the last traded price when the market is shut. */
@@ -164,6 +177,7 @@ export function closeOutPosition(
   if (!p) return input
   const run: PaperRun = { ...input, events: input.events.slice(), cursor: Math.max(input.cursor, at) }
   closePositionIn(run, spec, null, at, closeOutPrice(feed, p.symbol, at, p.entryPrice), why, how)
+  capEvents(run)
   return run
 }
 
@@ -203,6 +217,7 @@ export function applyGap(input: PaperRun, spec: StrategySpec, feed: MarketFeed, 
   const m = istParts(to).minutes
   if (isTradingDay(to) && m >= MARKET_OPEN_MIN && m < MARKET_CLOSE_MIN) run.skipDay = istDayStart(to)
   run.cursor = to
+  capEvents(run)
   return run
 }
 
@@ -213,8 +228,8 @@ export function stepPaperRun(
 
   const run: PaperRun = { ...input, events: input.events.slice(), trades: input.trades.slice() }
   const newEvents: PaperEvent[] = []
-  const emit = (at: number, kind: PaperEvent['kind'], title: string, detail: string, reason?: PaperEvent['reason']) =>
-    emitTo(run, newEvents, at, kind, title, detail, reason)
+  const emit = (at: number, kind: PaperEvent['kind'], title: string, detail: string, reason?: PaperEvent['reason'], fill?: { qty: number; price: number }) =>
+    emitTo(run, newEvents, at, kind, title, detail, reason, fill)
   const reject = (at: number, reason: RejectReason, title: string, detail: string) => {
     run.rejections += 1
     emit(at, 'reject', title, detail, reason)
@@ -323,7 +338,7 @@ export function stepPaperRun(
     run.position = pos
     const legs = [tp !== null ? `target ${money(pos.targetPrice as number)}` : '', sl !== null ? `stop ${money(pos.stopPrice as number)}` : ''].filter(Boolean).join(', ')
     emit(at, 'fill', `Simulated ${side} filled — ${pos.qty} × ${sym} at ${money(px)}`,
-      `Quote ${money(quote)} ${long ? '+' : '−'}0.05% slippage. Entry costs ${money(entryCosts)}. Planned worst case ${money(sz.plannedLoss)}.${legs ? ` Exits: ${legs}.` : ''} Squared off at 15:15 if still open.`)
+      `Quote ${money(quote)} ${long ? '+' : '−'}0.05% slippage. Entry costs ${money(entryCosts)}. Planned worst case ${money(sz.plannedLoss)}.${legs ? ` Exits: ${legs}.` : ''} Squared off at 15:15 if still open.`, undefined, { qty: pos.qty, price: px })
   }
 
   const closeDay = (at: number) => {
@@ -379,6 +394,7 @@ export function stepPaperRun(
     let drop = scans - MAX_SCAN_EVENTS
     run.events = run.events.filter(e => !(e.kind === 'scan' && drop-- > 0))
   }
+  capEvents(run)
   return { run, newEvents }
 }
 

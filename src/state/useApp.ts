@@ -27,6 +27,9 @@ import { errorsOf, validateSpec, warningsOf } from './strategyValidate'
 import { FORM_DAYS, formFromSpec, parseRupees, specFromForm } from './strategyForm'
 import { readPaperSpeed } from './paperClock'
 import { FEED, lifecycleCtx, usePaperRunner } from './usePaperRunner'
+import { useLedger } from './useLedger'
+import { EXECUTED_TYPES, ledgerCsv, orderRef } from './ledger'
+import type { LedgerEntry, LedgerType } from './ledger'
 import { SCREEN_LABEL, guardRoute, hashToRoute, routeToHash, startRoute, titleFor } from './route'
 import type { Route } from './route'
 import type { AppProps, AppState, CondDraft, Pill, Screen } from './types'
@@ -44,7 +47,7 @@ const newId = () => `s-${Date.now().toString(36)}-${Math.random().toString(36).s
 
 const IST_TIME: Intl.DateTimeFormatOptions = { hour12: false, timeZone: 'Asia/Kolkata' }
 const istClock = (t: number) => new Date(t).toLocaleTimeString('en-IN', IST_TIME)
-const istDay = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'Asia/Kolkata' })
+const istDay = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
 
 /** Pauses every live strategy; an open position is closed at the current price first. */
 export function pauseAllLive(s: AppState): AppState {
@@ -119,6 +122,11 @@ const monitorTarget = (s: AppState): string | null => {
   return (list.find(m => m.id === s.monitorId) ?? list[0])?.id ?? null
 }
 
+type Decision = 'Executed' | 'Rejected' | 'Logged'
+/** Fills and exits executed (simulated), rejections rejected; signals, gaps and lifecycle changes are logged. */
+export const decisionOf = (t: LedgerType): Decision =>
+  EXECUTED_TYPES.has(t) ? 'Executed' : t === 'rejection' ? 'Rejected' : 'Logged'
+
 /** Shown wherever a run's progress is: there is no backend to keep runs going. */
 const RUN_NOTE = 'Paper runs advance only while the app is open.'
 
@@ -167,7 +175,7 @@ const INITIAL: AppState = {
   strategies: [], selectedId: null, notice: '', now: 0,
   renaming: null,
   monitorId: null,
-  filters: { day: 'All dates', decision: 'All', symbol: 'All' },
+  filters: { day: 'All dates', decision: 'All', mode: 'All', symbol: 'All' },
   density: 'list', openRow: null, exported: false,
 }
 
@@ -277,6 +285,9 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
   // usePaperRunner: advances running paper and live strategies on the (possibly sped-up) clock.
   const brokerDownProp = props.connectionLost === true
   usePaperRunner(setRaw, brokerDownProp)
+  // The audit ledger follows the strategies; it is never edited by them.
+  const ledger = useLedger(S.owner, S.strategies)
+  const [saveFailed, setSaveFailed] = useState(false)
 
   // Persist the owner's strategies under their own key, throttled while runs
   // tick; flushed when the page is hidden and before the owner changes.
@@ -286,7 +297,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
     saveTimer.current = null
     const { owner, strategies } = latest.current
-    if (owner) saveStrategies(owner, strategies)
+    if (owner) setSaveFailed(!saveStrategies(owner, strategies))
   }, [])
   useEffect(() => {
     latest.current = { owner: S.owner, strategies: S.strategies }
@@ -655,50 +666,47 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     }
   }
 
-  /* ── audit: every order and rejection from paper and live runs ── */
+  /* ── audit: the ledger (decisions only, append-only, hash-chained) ── */
   type AuditRow = {
     key: string; at: number; ts: string; day: string; sym: string; signal: string
-    decision: 'Executed' | 'Rejected'; qty: string; tag: string; order: string; rationale: string
-    mode: 'paper' | 'live'; strategy: string; algoId: string
+    decision: Decision; qty: string; tag: string; order: string; rationale: string
+    mode: 'paper' | 'live'; strategy: string; seq: number; hash: string; entry: LedgerEntry
   }
-  const auditAll: AuditRow[] = useMemo(() => {
-    const out: AuditRow[] = []
-    for (const st of S.strategies) {
-      for (const run of [st.paper, st.live]) {
-        if (!run) continue
-        for (const e of run.events) {
-          if (e.kind !== 'fill' && e.kind !== 'exit' && e.kind !== 'reject') continue
-          const qty = /(\d+) ×/.exec(e.title)?.[1] ?? '—'
-          out.push({
-            key: `${st.id}-${run.mode}-${e.id}`,
-            at: e.at,
-            ts: `${istDay(e.at)} · ${istClock(e.at)}`,
-            day: istDay(e.at),
-            sym: st.spec.action.symbol,
-            signal: e.title,
-            decision: e.kind === 'reject' ? 'Rejected' : 'Executed',
-            qty: e.kind === 'reject' ? '—' : qty,
-            tag: e.kind === 'reject' ? (e.reason ?? 'rejected').replace(/_/g, ' ') : run.mode === 'paper' ? 'Paper · simulated fill' : 'Checks OK · simulated fill',
-            order: e.kind === 'reject' ? '' : `${run.mode === 'paper' ? 'PAPER' : 'SIM'}-${e.id}`,
-            rationale: e.detail,
-            mode: run.mode,
-            strategy: displayName(st),
-            algoId: run.mode === 'paper' ? 'n/a (paper)' : st.algoId ?? '—',
-          })
-        }
-      }
+  const auditAll: AuditRow[] = useMemo(() => ledger.ledger.entries.map(e => {
+    const cut = e.reason.indexOf('. ')
+    const decision = decisionOf(e.type)
+    const isExit = e.type === 'exit' || e.type === 'manual_exit' || e.type === 'gap_exit'
+    return {
+      key: `${e.seq}`,
+      at: e.ts,
+      ts: `${istDay(e.ts)} · ${istClock(e.ts)}`,
+      day: istDay(e.ts),
+      sym: e.symbol,
+      signal: cut > 0 ? e.reason.slice(0, cut) : e.reason,
+      decision,
+      qty: e.qty === null ? '—' : String(e.qty),
+      tag: isExit ? 'n/a' : e.type === 'fill' ? 'Simulated checks passed' : e.type === 'rejection' ? 'Rejected · no order' : '—',
+      order: orderRef(e),
+      rationale: cut > 0 ? e.reason.slice(cut + 2) : '',
+      mode: e.mode,
+      strategy: e.strategyName,
+      seq: e.seq,
+      hash: e.hash,
+      entry: e,
     }
-    return out.sort((x, y) => y.at - x.at)
-  }, [S.strategies])
+  }).reverse(), [ledger.ledger.entries])
   const f = S.filters
   const filtered = auditAll.filter(
     r =>
       (f.day === 'All dates' || r.day === f.day) &&
       (f.decision === 'All' || r.decision === f.decision) &&
+      (f.mode === 'All' || r.mode === f.mode.toLowerCase()) &&
       (f.symbol === 'All' || r.sym === f.symbol),
   )
   const rows = filtered.map((r, i) => ({
-    ts: r.ts, sym: r.sym, signal: r.signal, qty: r.qty, tag: r.tag, mode: r.mode,
+    key: r.key, ts: r.ts, sym: r.sym, signal: r.signal, qty: r.qty, tag: r.tag,
+    mode: r.mode === 'paper' ? 'Paper' : 'Live',
+    decision: r.decision,
     bg: i % 2 === 1 ? '#fbfaf6' : '#fffefb',
     accent: r.decision === 'Rejected' ? '#d8a596' : 'transparent',
     tsDate: r.ts.split(' · ')[0],
@@ -711,17 +719,27 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     open: S.openRow === r.key,
     toggle: () => set(s => ({ openRow: s.openRow === r.key ? null : r.key })),
     meta: [
+      { k: 'Seq', v: `#${r.seq}` },
       { k: 'Mode', v: r.mode === 'paper' ? 'Paper run' : 'Live (simulated fills)' },
       { k: 'Strategy', v: r.strategy },
       { k: 'Decision', v: r.decision },
-      { k: 'Reason', v: r.tag },
-      { k: 'Order', v: r.order || 'none — no order sent' },
-      { k: 'Algo-ID', v: r.algoId },
+      { k: 'Order ref (simulated)', v: r.order || 'none — no order' },
+      { k: 'Hash', v: r.hash === 'unchained' ? 'unchained' : r.hash.slice(0, 16) + '…' },
     ],
   }))
   const auditDays = Array.from(new Set(auditAll.map(r => r.day)))
+  const integrity = ledger.status === null
+    ? 'Ledger integrity: checking…'
+    : ledger.status.state === 'verified'
+      ? 'Ledger integrity: verified'
+      : ledger.status.state === 'broken'
+        ? `Ledger integrity: broken at #${ledger.status.at}`
+        : 'Ledger integrity: unchained (this browser has no SHA-256), so tampering can\'t be detected'
+  const storageError = saveFailed || ledger.saveFailed
+    ? 'This browser refused to save your latest changes (storage may be full or blocked). They are kept only until you close the tab.'
+    : ''
 
-  const mkOpts = (grp: 'day' | 'decision' | 'symbol', list: string[]) =>
+  const mkOpts = (grp: 'day' | 'decision' | 'mode' | 'symbol', list: string[]) =>
     list.map(v => ({
       label: v,
       on: f[grp] === v,
@@ -1236,16 +1254,21 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     auditFull: auditAll.length > 0,
     totalRecords: auditAll.length, shownCount: rows.length, noRows: rows.length === 0,
     hasRows: rows.length > 0,
-    cols: ['Timestamp', 'Symbol', 'Signal type', 'Decision', 'Qty', 'Compliance tag', 'Broker order ID']
+    cols: ['Timestamp', 'Mode', 'Symbol', 'Event', 'Decision', 'Qty', 'Checks', 'Order ref (simulated)']
       .map(l => ({ label: l, num: l === 'Qty' })),
+    integrity,
+    integrityBroken: ledger.status?.state === 'broken',
+    ledgerRecovered: ledger.ledger.recovered === true,
+    storageError,
     rows,
     filterGroups: [
       { label: 'Date range', opts: mkOpts('day', ['All dates'].concat(auditDays)) },
-      { label: 'Decision', opts: mkOpts('decision', ['All', 'Executed', 'Rejected']) },
+      { label: 'Decision', opts: mkOpts('decision', ['All', 'Executed', 'Rejected', 'Logged']) },
+      { label: 'Mode', opts: mkOpts('mode', ['All', 'Paper', 'Live']) },
       { label: 'Stock symbol', opts: mkOpts('symbol', ['All'].concat(INSTRUMENTS.map(x => x.symbol))) },
     ],
     clearFilters: () =>
-      set({ filters: { day: 'All dates', decision: 'All', symbol: 'All' }, openRow: null }),
+      set({ filters: { day: 'All dates', decision: 'All', mode: 'All', symbol: 'All' }, openRow: null }),
     densityOpts: ([
       { k: 'list', l: 'List' },
       { k: 'grid', l: 'Grid' },
@@ -1253,12 +1276,9 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     isList: S.density === 'list', isGrid: S.density === 'grid',
     exportLabel: S.exported ? 'Exported' : 'Export CSV',
     exportCsv: () => {
-      const head = 'Timestamp,Mode,Strategy,Symbol,Event,Decision,Quantity,Reason,OrderID\n'
-      const q = (v: string) => '"' + v.replace(/"/g, '""') + '"'
-      const body = filtered
-        .map(r => [q(r.ts), r.mode, q(r.strategy), r.sym, q(r.signal), r.decision, r.qty, q(r.tag), r.order].join(','))
-        .join('\n')
-      const url = URL.createObjectURL(new Blob([head + body], { type: 'text/csv' }))
+      // Oldest first, as the chain runs.
+      const csv = ledgerCsv(filtered.map(r => r.entry).reverse())
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
       const a = document.createElement('a')
       a.href = url
       a.download = 'nocodetrader-audit-log.csv'

@@ -1,4 +1,5 @@
 import { Chrome } from './components/Chrome'
+import { Banner } from './components/ui'
 import { C } from './lib/theme'
 import { Audit } from './screens/Audit'
 import { Auth } from './screens/Auth'
@@ -16,6 +17,11 @@ export default function App(props: Partial<AppProps> = {}) {
   return (
     <div style={{ minHeight: '100vh', background: C.bg, padding: '22px 26px 90px' }}>
       {app.showChrome && <Chrome app={app} />}
+      {app.showChrome && app.storageError && (
+        <div style={{ maxWidth: 1180, margin: '0 auto 18px' }}>
+          <Banner>{app.storageError}</Banner>
+        </div>
+      )}
 
       {app.isStrategies && <Strategies app={app} />}
       {app.isBuilder && <Builder app={app} />}

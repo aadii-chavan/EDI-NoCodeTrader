@@ -22,9 +22,10 @@ export const normEmail = (email: string) => email.trim().toLowerCase()
 export const strategiesKey = (email: string) => `nct.strategies:${normEmail(email)}`
 export const backupKey = (email: string) => `nct.strategies.backup:${normEmail(email)}`
 export const ledgerKey = (email: string) => `nct.ledger:${normEmail(email)}`
+export const ledgerBackupKey = (email: string) => `nct.ledger.backup:${normEmail(email)}`
 
 /** Every key that belongs to one user. */
-export const userKeys = (email: string) => [strategiesKey(email), backupKey(email), ledgerKey(email)]
+export const userKeys = (email: string) => [strategiesKey(email), backupKey(email), ledgerKey(email), ledgerBackupKey(email)]
 
 type Stored = { version: number; strategies: unknown[] }
 

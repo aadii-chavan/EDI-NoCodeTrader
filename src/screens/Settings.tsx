@@ -497,8 +497,8 @@ function DangerZone({ app }: { app: App }) {
             marginTop: 5, font: `500 12px/1.6 ${F.body}`, color: '#8b877c', maxWidth: 560,
           }}
         >
-          Removes your profile and broker links. Your audit log is retained as required by
-          regulation — it cannot be deleted by you or by us. Type{' '}
+          Removes your profile, broker link, strategies and the audit ledger stored in this
+          browser. There is no server copy yet, so this can't be undone. Type{' '}
           <span style={{ font: `600 12px/1 ${F.mono}`, color: C.ink }}>DELETE</span> to confirm.
         </div>
         <div
