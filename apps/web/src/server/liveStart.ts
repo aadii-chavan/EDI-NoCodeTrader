@@ -22,10 +22,28 @@ export const LIVE_LIMITS = [
   'One live run at a time; the kill switch blocks new entries',
 ] as const
 
+const setPct = (p: number | null | undefined): p is number => typeof p === 'number' && Number.isFinite(p) && p > 0
+
+export const NO_EXIT_REASON =
+  'Set a take profit or a stop loss (section 4, Exits) first: a live run must know when to sell, besides the 15:10 IST square-off.'
+
 /** Why this strategy can't run live, or null. */
 export function liveIneligible(spec: StrategySpec): string | null {
   if (spec.action.side !== 'BUY') return 'Live runs only buy. Switch the action to BUY.'
+  if (!setPct(spec.exits.takeProfitPct) && !setPct(spec.exits.stopLossPct)) return NO_EXIT_REASON
   return null
+}
+
+/**
+ * The exits a live run of `spec` uses, in words, listing only the ones set:
+ * "take profit at +0.3% or stop loss at −0.5%". Null when neither is set
+ * (a start is then refused).
+ */
+export function exitsText(spec: StrategySpec): string | null {
+  const parts: string[] = []
+  if (setPct(spec.exits.takeProfitPct)) parts.push(`take profit at +${spec.exits.takeProfitPct}%`)
+  if (setPct(spec.exits.stopLossPct)) parts.push(`stop loss at −${spec.exits.stopLossPct}%`)
+  return parts.length ? parts.join(' or ') : null
 }
 
 /** The spec a live run uses: immediate entry, no conditions; symbol and exits from the strategy. */

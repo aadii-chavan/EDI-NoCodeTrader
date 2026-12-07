@@ -1,111 +1,134 @@
 import { useEffect, useState } from 'react'
 import { C, F, shadowSm } from '../lib/theme'
 import { HoverBtn } from '../components/Hoverable'
-import { BackLink, Sentence } from '../components/ui'
+import { BackLink, Eyebrow, LinkBtn, PrimaryBtn, Section, Sentence } from '../components/ui'
+import { LiveRunCurrent, LiveRunStart } from '../components/LiveRunPanel'
+import { displayName } from '@nct/core'
+import { monitorRows } from '../state/monitorList'
+import type { Chip } from '../state/monitorList'
+import { liveInProgress } from '../server/poll'
+import type { LiveRunLink } from '../server/useLiveRun'
+import type { ServerLink } from '../server/useServer'
 import { useMediaQuery } from '../lib/useMediaQuery'
 import type { App } from '../state/useApp'
 
-export function Monitor({ app }: { app: App }) {
+export function Monitor({ app, server, live }: { app: App; server: ServerLink; live: LiveRunLink }) {
   // The feed and position card sit side by side only when both have room.
   const narrow = useMediaQuery('(max-width: 900px)')
+  const active = liveInProgress(live.state)
+  const rows = monitorRows(app.state.strategies, app.state.unsaved, { strategyId: live.strategyId, active })
+  const owner = live.strategyId ? app.state.strategies.find(s => s.id === live.strategyId) ?? null : null
+  const [openId, setOpenId] = useState<string | null>(null)
   return (
-    <div style={{ maxWidth: 1180, margin: '0 auto' }}>
-      {app.monEmpty && <EmptyState app={app} />}
+    <div style={{ maxWidth: 1180, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 22 }}>
+      <BackLink onClick={app.goStrategies} style={{ marginBottom: -8 }}>All strategies</BackLink>
+      <h1 style={{ margin: 0, font: `700 62px/.98 ${F.display}`, letterSpacing: '-.045em' }}>Live Monitor</h1>
+
+      <Section style={{ boxShadow: undefined }}>
+        <div style={{ marginBottom: 14 }}><Eyebrow>Current live run · from the server</Eyebrow></div>
+        {server.status.state !== 'online' && !live.state.id ? (
+          <div style={{ font: `500 13px/1.6 ${F.body}`, color: C.muted }}>
+            {server.status.state === 'offline' ? 'The server is offline, so live runs can\'t be shown or started.' : 'Checking the server…'}
+          </div>
+        ) : (
+          <LiveRunCurrent
+            live={live}
+            strategyName={owner ? displayName(owner) : null}
+            emptyText="No live run. Start one with Run live on a strategy below."
+          />
+        )}
+      </Section>
+
+      <Section style={{ boxShadow: undefined }}>
+        <div style={{ marginBottom: 14 }}><Eyebrow>Your strategies</Eyebrow></div>
+        {rows.length === 0 ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
+            <span style={{ font: `500 13px/1.6 ${F.body}`, color: C.muted }}>No strategies yet. Saved drafts appear here.</span>
+            <PrimaryBtn onClick={app.newStrategy}>New strategy</PrimaryBtn>
+          </div>
+        ) : (
+          <div role="list" style={{ display: 'flex', flexDirection: 'column' }}>
+            {rows.map(r => (
+              <div key={r.id} role="listitem" style={{ padding: '14px 0', borderTop: `1px solid ${C.line2}` }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+                  <span style={{ font: `600 15px/1.3 ${F.body}`, flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }}>
+                    {r.name}
+                    <span style={{ marginLeft: 10, font: `500 12px/1 ${F.mono}`, color: C.faint }}>{r.symbol || '—'}</span>
+                  </span>
+                  <ChipView chip={r.chip} />
+                  <LinkBtn onClick={() => app.openInBuilder(r.id)}>Open in builder</LinkBtn>
+                  <HoverBtn
+                    onClick={() => setOpenId(openId === r.id ? null : r.id)}
+                    ariaExpanded={openId === r.id}
+                    hover={{ background: 'rgba(20,20,15,.04)' }}
+                    style={{
+                      padding: '10px 18px', borderRadius: 999, border: `1px solid ${C.line4}`, background: 'transparent',
+                      cursor: 'pointer', font: `700 10px/1 ${F.body}`, letterSpacing: '.13em', textTransform: 'uppercase', color: C.ink,
+                    }}
+                  >
+                    {openId === r.id ? 'Close' : 'Run live'}
+                  </HoverBtn>
+                </div>
+                {openId === r.id && (
+                  <div style={{ marginTop: 16, padding: '18px 20px', borderRadius: 16, background: C.surfaceAlt }}>
+                    <LiveRunStart server={server} live={live} spec={app.state.strategies.find(s => s.id === r.id)!.spec} strategyId={r.id} />
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Section>
+
       {app.monLive && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-          <BackLink onClick={app.goStrategies} style={{ marginBottom: -8 }}>All strategies</BackLink>
-          {app.hasMultipleStrategies && <StrategyPicker app={app} />}
-          <StrategyBar app={app} />
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: narrow ? 'minmax(0,1fr)' : 'minmax(0,1.35fr) minmax(0,1fr)',
-              gap: 22,
-              alignItems: 'start',
-            }}
-          >
-            <DecisionFeed app={app} />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-              <Position app={app} />
-              <IntradayChart app={app} />
+        <details>
+          <summary style={{ cursor: 'pointer', font: `700 11px/1 ${F.body}`, letterSpacing: '.13em', textTransform: 'uppercase', color: C.muted }}>
+            Advanced · simulated runs on sample prices
+          </summary>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 22, marginTop: 18 }}>
+            {app.hasMultipleStrategies && <StrategyPicker app={app} />}
+            <StrategyBar app={app} />
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: narrow ? 'minmax(0,1fr)' : 'minmax(0,1.35fr) minmax(0,1fr)',
+                gap: 22,
+                alignItems: 'start',
+              }}
+            >
+              <DecisionFeed app={app} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+                <Position app={app} />
+                <IntradayChart app={app} />
+              </div>
             </div>
           </div>
-        </div>
+        </details>
       )}
     </div>
   )
 }
 
-function EmptyState({ app }: { app: App }) {
+const CHIP_TONE: Record<Chip, { bg: string; border: string; color: string }> = {
+  'Live': { bg: '#eafbc9', border: '#bfe479', color: C.greenInk },
+  'Draft': { bg: 'rgba(20,20,15,.06)', border: C.line3, color: C.muted },
+  'Paper running': { bg: C.surfaceAlt, border: C.line4, color: C.ink },
+  'Paper complete': { bg: C.surfaceAlt, border: C.line4, color: C.ink },
+  'Simulated live': { bg: C.surfaceAlt, border: C.line4, color: C.muted },
+  'Simulated, paused': { bg: C.surfaceAlt, border: C.line4, color: C.muted },
+}
+
+function ChipView({ chip }: { chip: Chip }) {
+  const t = CHIP_TONE[chip]
   return (
-    <div
+    <span
       style={{
-        position: 'relative', overflow: 'hidden', background: C.surface,
-        border: '1px solid rgba(20,20,15,.08)', borderRadius: 28, padding: '64px 48px',
-        textAlign: 'center', boxShadow: shadowSm,
+        padding: '6px 11px', borderRadius: 999, background: t.bg, border: `1px solid ${t.border}`, color: t.color,
+        font: `700 9.5px/1 ${F.body}`, letterSpacing: '.12em', textTransform: 'uppercase', whiteSpace: 'nowrap',
       }}
     >
-      <div
-        style={{
-          position: 'absolute', left: '50%', top: -30, transform: 'translateX(-50%)',
-          font: `800 200px/1 ${F.display}`, color: 'rgba(20,20,15,.035)',
-          pointerEvents: 'none', userSelect: 'none',
-        }}
-      >
-        00
-      </div>
-      <div style={{ position: 'relative' }}>
-        <div
-          style={{
-            font: `700 10px/1 ${F.body}`, letterSpacing: '.18em',
-            textTransform: 'uppercase', color: C.faint,
-          }}
-        >
-          Live Monitor
-        </div>
-        <h1 style={{ margin: '18px 0 0', font: `700 52px/1 ${F.display}`, letterSpacing: '-.04em' }}>
-          Nothing is running
-        </h1>
-        <p
-          style={{
-            margin: '18px auto 0', maxWidth: 430, font: `500 14px/1.7 ${F.body}`, color: C.muted,
-          }}
-        >
-          Nothing is running yet. Build a strategy, start a paper run, then activate it — this
-          screen follows every decision a paper run or live strategy makes.
-        </p>
-        <div
-          style={{
-            marginTop: 28, display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap',
-          }}
-        >
-          <button
-            type="button"
-            onClick={app.goBuilder}
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: 11, padding: '17px 28px',
-              borderRadius: 999, border: 'none', background: C.ink, color: C.inkInv,
-              cursor: 'pointer', font: `700 11px/1 ${F.body}`, letterSpacing: '.13em',
-              textTransform: 'uppercase',
-            }}
-          >
-            <span style={{ width: 7, height: 7, borderRadius: '50%', background: C.lime }} />
-            Build a strategy
-          </button>
-          <HoverBtn
-            onClick={app.startDemo}
-            hover={{ background: 'rgba(20,20,15,.04)' }}
-            style={{
-              padding: '17px 28px', borderRadius: 999, border: `1px solid ${C.line4}`,
-              background: 'transparent', cursor: 'pointer', font: `700 11px/1 ${F.body}`,
-              letterSpacing: '.13em', textTransform: 'uppercase', color: C.ink,
-            }}
-          >
-            View strategies
-          </HoverBtn>
-        </div>
-      </div>
-    </div>
+      {chip}
+    </span>
   )
 }
 

@@ -12,3 +12,13 @@ export function istDate(t: number): string {
 }
 /** IST wall-clock time: "09:15:00". */
 export const istClock = (t: number) => new Date(t).toLocaleTimeString('en-IN', { hour12: false, timeZone: IST_TIME_ZONE })
+
+/** "1 share", "2 shares". */
+export const shares = (n: number) => `${n} ${n === 1 ? 'share' : 'shares'}`
+
+/**
+ * Fixes "1 shares" in text from core (the strategy sentence, engine and
+ * sizing messages), which pluralises every count. Display only: the stored
+ * ledger text is unchanged.
+ */
+export const shareGrammar = (text: string) => text.replace(/(^|[^\d.,])1 shares\b/g, '$11 share')

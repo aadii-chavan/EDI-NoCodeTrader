@@ -6,13 +6,13 @@ import {
   pickCompare, pickComparator, pickLeft, pickLine, pickRight, pickTimeframe, setNumber, setSymbol,
   canActivate, canGoLive, canStartPaper, isLocked, transition, createStrategy, defaultSpec,
   displayName, renameStrategy, specHash, strategySentence, updateSpec, errorsOf, validateSpec,
-  warningsOf, EXECUTED_TYPES, ledgerCsv, orderRef, SAMPLE_STRATEGIES,
+  warningsOf, EXECUTED_TYPES, ledgerCsv, orderRef,
 } from '@nct/core'
 import type {
   PaperEvent, PaperRun, Comparator, Join, Operand, Timeframe, LifecycleAction, Strategy, LedgerEntry,
   LedgerType,
 } from '@nct/core'
-import { istClock, istDate } from '../lib/uiFormat'
+import { istClock, istDate, shareGrammar } from '../lib/uiFormat'
 import { clearSession, hasBrokerAccess, loadSession, nameFromEmail, saveSession } from '../lib/session'
 import type { Session } from '../lib/session'
 import {
@@ -30,6 +30,7 @@ import { SCREEN_LABEL, guardRoute, hashToRoute, routeToHash, startRoute, titleFo
 import type { Route } from './route'
 import { STATIC_IP_TEXT } from '../server/mode'
 import { refPriceOf } from './refPrices'
+import { SAVE_TEXT, isListed, markNew, markSaved, noteEdit, persistable, renameSaved, saveStateOf } from './drafts'
 import type { AppProps, AppState, CondDraft, Pill, Screen } from './types'
 
 /** The "broker" name saved in the session once the server connection step is done. */
@@ -64,13 +65,17 @@ const selectedOf = (s: AppState) => s.strategies.find(x => x.id === s.selectedId
 /** The builder form is editable only for drafts. */
 const formLocked = (s: AppState) => selectedOf(s)?.status !== 'draft'
 
-/** Applies a form patch and writes the resulting spec to the selected draft. */
-function withSpec(s: AppState, patch: Partial<AppState>): AppState {
+/** Applies a form patch and writes the resulting spec to the selected draft (in memory: Save draft stores it). */
+export function withSpec(s: AppState, patch: Partial<AppState>): AppState {
   const next = { ...s, ...patch }
   const st = selectedOf(next)
   if (!st) return next
   const updated = updateSpec(st, specFromForm(next, st.spec), Date.now())
-  return updated === st ? next : { ...next, strategies: next.strategies.map(x => (x.id === st.id ? updated : x)) }
+  if (updated === st) return next
+  return {
+    ...next, strategies: next.strategies.map(x => (x.id === st.id ? updated : x)),
+    unsaved: noteEdit(next.unsaved, st), savedFlash: null,
+  }
 }
 
 /** Loads a strategy's own spec into the builder form. */
@@ -80,10 +85,17 @@ function openStrategy(s: AppState, id: string): Partial<AppState> {
   return { selectedId: id, ...formFromSpec(st.spec), suggest: null, notice: '' }
 }
 
-function newDraft(s: AppState): Partial<AppState> {
+export function newDraft(s: AppState): Partial<AppState> {
   const st = createStrategy({ id: newId(), spec: defaultSpec('RELIANCE', refPriceOf('RELIANCE')), now: Date.now() })
   const strategies = s.strategies.concat(st)
-  return { strategies, ...openStrategy({ ...s, strategies }, st.id) }
+  return { strategies, unsaved: markNew(s.unsaved, st.id), ...openStrategy({ ...s, strategies }, st.id) }
+}
+
+/** Save draft: the selected draft's current rules and name become what is stored, at once. */
+export function saveDraftOf(s: AppState): Partial<AppState> {
+  const st = selectedOf(s)
+  if (!st || st.status !== 'draft') return {}
+  return { unsaved: markSaved(s.unsaved, st.id), savedFlash: st.id, saveTick: s.saveTick + 1 }
 }
 
 /** The builder always shows a strategy: the selected one, else the latest draft, else a new draft. */
@@ -109,7 +121,6 @@ const runPnl = (run: PaperRun | null) => (run ? run.trades.reduce((a, t) => a + 
  * Real prices: the Builder's "Real price" panel and "Run on real data".
  */
 export const SAMPLE_PRICES_NOTE = 'Sample prices: simulated on the built-in price feed, not real market data.'
-const SAMPLE_IDS = new Set(SAMPLE_STRATEGIES.map(s => s.id))
 
 /** Latest price of the sample feed at `now` (last close when the market is shut). Not a real price. */
 function lastPrice(sym: string, now: number): number {
@@ -190,6 +201,7 @@ const INITIAL: AppState = {
   suggest: null,
   owner: null, loadNote: '',
   strategies: [], selectedId: null, notice: '', now: 0,
+  unsaved: {}, savedFlash: null, saveTick: 0,
   renaming: null,
   monitorId: null,
   filters: { day: 'All dates', decision: 'All', mode: 'All', symbol: 'All' },
@@ -302,7 +314,10 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       if (!st) return s
       const r = transition(st, action, { ...lifecycleCtx(s.strategies, s.now), brokerReady: brokerReadyOf(s) })
       if (!r.ok) return { ...s, notice: r.reason, confirmGoLive: false }
-      return { ...s, notice: '', confirmGoLive: false, strategies: s.strategies.map(x => (x.id === st.id ? r.strategy : x)) }
+      return {
+        ...s, notice: '', confirmGoLive: false, strategies: s.strategies.map(x => (x.id === st.id ? r.strategy : x)),
+        unsaved: markSaved(s.unsaved, st.id),
+      }
     })
   }, [])
 
@@ -315,7 +330,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
 
   // Persist the owner's strategies under their own key, throttled while runs
   // tick; flushed when the page is hidden and before the owner changes.
-  const latest = useRef({ owner: S.owner, strategies: S.strategies })
+  const latest = useRef({ owner: S.owner, strategies: persistable(S.strategies, S.unsaved) })
   const saveTimer = useRef<number | null>(null)
   const flushSave = useCallback(() => {
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
@@ -324,10 +339,14 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     if (owner) setSaveFailed(!saveStrategies(owner, strategies))
   }, [])
   useEffect(() => {
-    latest.current = { owner: S.owner, strategies: S.strategies }
+    latest.current = { owner: S.owner, strategies: persistable(S.strategies, S.unsaved) }
     if (saveTimer.current !== null) return
     saveTimer.current = window.setTimeout(flushSave, SAVE_MS)
-  }, [S.owner, S.strategies, flushSave])
+  }, [S.owner, S.strategies, S.unsaved, flushSave])
+  // Save draft writes at once (this runs after the effect above has taken the new state).
+  useEffect(() => {
+    if (S.saveTick) flushSave()
+  }, [S.saveTick, flushSave])
   useEffect(() => {
     window.addEventListener('pagehide', flushSave)
     return () => {
@@ -336,13 +355,13 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     }
   }, [flushSave])
 
-  /** Switches the store to a signed-in user: their strategies, or the samples on a first sign-in. */
+  /** Switches the store to a signed-in user: their strategies (a first sign-in starts empty). */
   const signedInAs = (email: string, now: number): Partial<AppState> => {
-    if (empty) return { owner: null, strategies: [], loadNote: '', selectedId: null }
+    if (empty) return { owner: null, strategies: [], loadNote: '', selectedId: null, unsaved: {}, savedFlash: null }
     const load = loadUserStrategies(email, now)
     latest.current = { owner: email, strategies: load.strategies }
     return {
-      owner: email, strategies: load.strategies, loadNote: load.note, selectedId: null, monitorId: null,
+      owner: email, strategies: load.strategies, loadNote: load.note, selectedId: null, monitorId: null, unsaved: {}, savedFlash: null,
       readAt: loadNotifReadAt(email, now),
     }
   }
@@ -659,7 +678,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
 
   /* ── plain-English preview sentence ── */
   const previewParts: Pill[] = useMemo(
-    () => strategySentence(spec).map(p => ({ t: p.t, pill: p.pill && pills, text: !(p.pill && pills) })),
+    () => strategySentence(spec).map(p => ({ t: shareGrammar(p.t), pill: p.pill && pills, text: !(p.pill && pills) })),
     [spec, pills],
   )
 
@@ -705,12 +724,12 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       ts: `${istDay(e.ts)} · ${istClock(e.ts)}`,
       day: istDay(e.ts),
       sym: e.symbol,
-      signal: cut > 0 ? e.reason.slice(0, cut) : e.reason,
+      signal: shareGrammar(cut > 0 ? e.reason.slice(0, cut) : e.reason),
       decision,
       qty: e.qty === null ? '—' : String(e.qty),
       tag: isExit ? 'n/a' : e.type === 'fill' ? 'Simulated checks passed' : e.type === 'rejection' ? 'Rejected · no order' : '—',
       order: orderRef(e),
-      rationale: cut > 0 ? e.reason.slice(cut + 2) : '',
+      rationale: shareGrammar(cut > 0 ? e.reason.slice(cut + 2) : ''),
       mode: e.mode,
       strategy: e.strategyName,
       seq: e.seq,
@@ -792,8 +811,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     .map(e => ({
       time: istClock(e.at),
       tag: EVENT_TAG[e.kind],
-      title: e.title,
-      body: e.detail,
+      title: shareGrammar(e.title),
+      body: shareGrammar(e.detail),
       isReject: e.kind === 'reject',
     }))
     .reverse()
@@ -823,7 +842,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
   }, [])
   // Sparks only need refreshing every 15 simulated minutes.
   const sparkClock = Math.floor(S.now / 900_000) * 900_000
-  const strats = S.strategies.map(st => {
+  const strats = S.strategies.filter(st => isListed(st, S.unsaved)).map(st => {
     const status = st.status
     const outdated = outdatedPaper(st)
     const run = runOf(st)
@@ -835,14 +854,16 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
         : st.status === 'paper_complete' ? 'Paper run net P&L'
           : outdated ? 'Paper run (outdated) net P&L' : 'Not run yet'
     return {
-      isSample: SAMPLE_IDS.has(st.id),
       id: st.id,
       name: displayName(st),
       renaming: S.renaming === st.id,
       nameDraft: st.name,
       startRename: () => set({ renaming: st.id }),
       onRename: (v: string) =>
-        set(s => ({ strategies: s.strategies.map(x => (x.id === st.id ? renameStrategy(x, v, Date.now()) : x)) })),
+        set(s => ({
+          strategies: s.strategies.map(x => (x.id === st.id ? renameStrategy(x, v, Date.now()) : x)),
+          unsaved: renameSaved(s.unsaved, st.id, v, Date.now()),
+        })),
       commitRename: () => set({ renaming: null }),
       pnl: (net >= 0 ? '+' : '−') + inr(Math.abs(net)), up: net >= 0, down: net < 0,
       pnlLabel: run ? `${pnlLabel} · sample prices` : pnlLabel,
@@ -850,7 +871,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       isActive: status === 'live', isPaused: status === 'paused',
       isDraft: status !== 'live' && status !== 'paused',
       statusLabel: statusLabelOf(st),
-      sentence: strategySentence(st.spec).map(p => ({ t: p.t, pill: p.pill && pills, text: !(p.pill && pills) })),
+      sentence: strategySentence(st.spec).map(p => ({ t: shareGrammar(p.t), pill: p.pill && pills, text: !(p.pill && pills) })),
       spark: sparkFor(st.spec.action.symbol, sparkClock),
       open: () =>
         set(s => (st.status === 'live' || st.status === 'paused'
@@ -867,7 +888,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     .filter(n => (n.tag === 'Rejected' ? S.prefs.reject : n.tag === 'Executed' || n.tag === 'Exit' ? S.prefs.exec
       : n.tag === 'Paused' || n.tag === 'Gap' ? S.prefs.pause : true))
     .map(n => ({
-    key: n.key, time: `${istDay(n.at)} · ${istClock(n.at)}`, tag: n.tag, title: n.title, body: n.body,
+    key: n.key, time: `${istDay(n.at)} · ${istClock(n.at)}`, tag: n.tag, title: shareGrammar(n.title), body: shareGrammar(n.body),
     unread: n.unread, action: true, actionLabel: n.goTo === 'audit' ? 'View in audit log' : 'Open monitor',
     onAction: () => set({ ...CLOSE_OVERLAYS, screen: n.goTo }),
   }))
@@ -1166,8 +1187,30 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     strategyName: sel?.name ?? '',
     strategyNamePlaceholder: sel ? displayName({ name: '', spec }) : 'Untitled strategy',
     strategyDisplayName: sel ? displayName(sel) : 'Untitled strategy',
+    saveState: saveStateOf(selectedOf(S), S.unsaved),
+    saveText: (() => {
+      const st = saveStateOf(selectedOf(S), S.unsaved)
+      if (st !== 'saved') return SAVE_TEXT[st]
+      return S.savedFlash !== null && S.savedFlash === S.selectedId ? SAVE_TEXT.saved : ''
+    })(),
+    saveDraft: () => set(saveDraftOf),
+    /** Section 1: the strategy's stock; conditions on the old stock (or none) follow it. */
+    pickStock: (sym: string) => editForm(s => ({
+      actionSymbol: sym, suggest: null,
+      conds: s.conds.map((d, i) => (!d.cond.symbol || d.cond.symbol === s.actionSymbol || (i === 0 && !s.actionSymbol) ? setSymbol(d, 1, sym) : d)),
+    })),
+    openInBuilder: (id: string) => set(s => ({ ...CLOSE_OVERLAYS, screen: 'builder' as const, ...openStrategy(s, id) })),
     onStrategyName: (v: string) =>
-      set(s => ({ strategies: s.strategies.map(x => (x.id === s.selectedId ? renameStrategy(x, v, Date.now()) : x)) })),
+      set(s => {
+        const st = selectedOf(s)
+        if (!st) return {}
+        const renamed = renameStrategy(st, v, Date.now())
+        // On a draft the name is part of what Save draft saves; otherwise it is saved at once.
+        return {
+          strategies: s.strategies.map(x => (x.id === st.id ? renamed : x)),
+          ...(st.status === 'draft' ? { unsaved: noteEdit(s.unsaved, st), savedFlash: null } : null),
+        }
+      }),
     conds, condCount: S.conds.length,
     canAddCond: S.conds.length < 3 && !locked,
     addCond: () =>
@@ -1301,7 +1344,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     openSelectedInBuilder: () =>
       set(s => (selectedSt ? { ...CLOSE_OVERLAYS, screen: 'builder' as const, ...openStrategy(s, selectedSt.id) } : {})),
     monitorSentence: selectedSt
-      ? strategySentence(selectedSt.spec).map(p => ({ t: p.t, pill: p.pill && pills, text: !(p.pill && pills) }))
+      ? strategySentence(selectedSt.spec).map(p => ({ t: shareGrammar(p.t), pill: p.pill && pills, text: !(p.pill && pills) }))
       : [],
     monitorName: selectedSt ? displayName(selectedSt) : '',
     lastCheck: lastScan ? istClock(lastScan.at) : '—',

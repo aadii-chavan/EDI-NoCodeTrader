@@ -144,15 +144,15 @@ function EmptyState({ app }: { app: App }) {
           Your strategies
         </div>
         <h1 style={{ margin: '18px 0 0', font: `700 54px/1 ${F.display}`, letterSpacing: '-.04em' }}>
-          Nothing built yet
+          No strategies yet
         </h1>
         <p
           style={{
             margin: '18px auto 0', maxWidth: 440, font: `500 14px/1.7 ${F.body}`, color: C.muted,
           }}
         >
-          A strategy is one plain-English rule — a condition, an action, and a hard risk ceiling.
-          Build your first one, run it on paper for 3 trading days, and it will appear here with its own live monitor.
+          A strategy is one plain-English rule: a stock, a condition, an order size with a hard risk ceiling, and its exits.
+          Build one and press Save draft; it then appears here and on the Live Monitor.
         </p>
         <button
           type="button"
@@ -185,7 +185,7 @@ function Header({ app }: { app: App }) {
           Your Strategies
         </h1>
         <p style={{ margin: '10px 0 0', font: `500 12px/1.5 ${F.body}`, color: C.faint }}>
-          {app.samplePricesNote} Cards marked Sample are example strategies.
+          Simulated runs and their P&L use sample prices, not real market data.
         </p>
         <div
           style={{
@@ -259,16 +259,6 @@ function StrategyTitle({ t }: { t: App['strats'][number] }) {
       >
         {t.name}
       </div>
-      {t.isSample && (
-        <span
-          style={{
-            flex: 'none', padding: '3px 7px', borderRadius: 6, border: '1px solid rgba(20,20,15,.18)',
-            font: `700 9px/1 ${F.body}`, letterSpacing: '.12em', textTransform: 'uppercase', color: C.faint,
-          }}
-        >
-          Sample
-        </span>
-      )}
       <HoverBtn
         title="Rename strategy"
         onClick={e => {

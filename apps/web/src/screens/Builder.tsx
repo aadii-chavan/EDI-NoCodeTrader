@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { C, F, NEG, shadowSm } from '../lib/theme'
 import { HoverBtn } from '../components/Hoverable'
-import { useMediaQuery } from '../lib/useMediaQuery'
 import {
   BackLink, Eyebrow, Label, LinkBtn, PrimaryBtn, Section, SelectField, Segmented,
   Sentence, TextField, Toggle,
@@ -9,69 +8,177 @@ import {
 import type { App, CondField } from '../state/useApp'
 import { RealDataRun, RealPrice } from '../components/ServerPanels'
 import { PaperReportView } from '../components/PaperReportView'
-import { LiveRunPanel } from '../components/LiveRunPanel'
+import { LiveRunCurrent, LiveRunStart } from '../components/LiveRunPanel'
+import type { LiveRunLink } from '../server/useLiveRun'
+import { displayName } from '@nct/core'
 import { StockPicker } from '../components/StockPicker'
 import type { ServerLink } from '../server/useServer'
 import { brokerPill } from '../server/mode'
 
-export function Builder({ app, server }: { app: App; server: ServerLink }) {
-  // Below this the 320px compliance rail squeezes the form; stack it underneath.
-  const narrow = useMediaQuery('(max-width: 1000px)')
+export function Builder({ app, server, live }: { app: App; server: ServerLink; live: LiveRunLink }) {
   return (
-    <div
-      style={{
-        maxWidth: 1180, margin: '0 auto', display: 'grid',
-        gridTemplateColumns: narrow ? 'minmax(0,1fr)' : 'minmax(0,1fr) 320px',
-        gap: 26, alignItems: 'start',
-      }}
-    >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
-        <BackLink onClick={app.goStrategies} style={{ marginBottom: -8 }}>All strategies</BackLink>
-        <Header app={app} />
+    <div style={{ maxWidth: 920, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
+      <BackLink onClick={app.goStrategies} style={{ marginBottom: -8 }}>All strategies</BackLink>
+      <Header app={app} />
 
+      <StockSection app={app} server={server} />
+      <Conditions app={app} server={server} />
+      <OrderSection app={app} />
+      <ExitRules app={app} />
+      <Review app={app} />
+
+      <ActionArea app={app} server={server} live={live} />
+      <Advanced app={app} server={server} />
+    </div>
+  )
+}
+
+/** "1 · Stock" style heading shared by the numbered sections. */
+function StepHead({ n, title, hint }: { n: number; title: string; hint?: string }) {
+  return (
+    <div style={{ marginBottom: 20 }}>
+      <Eyebrow style={{ marginBottom: 9 }}>Section {n}</Eyebrow>
+      <h2 style={{ margin: 0, font: `600 27px/1 ${F.display}`, letterSpacing: '-.03em' }}>
+        {n} · {title}
+      </h2>
+      {hint && <div style={{ marginTop: 8, font: `500 12.5px/1.5 ${F.body}`, color: C.muted }}>{hint}</div>}
+    </div>
+  )
+}
+
+function StockSection({ app, server }: { app: App; server: ServerLink }) {
+  const S = app.state
+  const [open, setOpen] = useState(false)
+  return (
+    <Section>
+      <StepHead n={1} title="Stock" hint="The stock this strategy trades. Conditions on the same stock follow it." />
+      <div style={{ maxWidth: 360 }}>
+        <Label>Stock symbol</Label>
+        <TextField
+          value={S.actionSymbol}
+          onChange={v => app.touch({ actionSymbol: v.toUpperCase() })}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          disabled={app.locked}
+          ariaLabel="Stock symbol"
+          placeholder="Search NSE stocks"
+        />
+      </div>
+      {open && !app.locked && (
+        <StockPicker
+          server={server}
+          query={S.actionSymbol}
+          onPick={sym => {
+            app.pickStock(sym)
+            setOpen(false)
+          }}
+        />
+      )}
+      <div style={{ marginTop: 18 }}>
+        <RealPrice server={server} spec={app.spec} />
+      </div>
+    </Section>
+  )
+}
+
+function Review({ app }: { app: App }) {
+  const { errors, warnings } = app.issues
+  return (
+    <Section style={{ boxShadow: undefined }}>
+      <StepHead n={5} title="Review" hint="The strategy in plain English, updated as you edit." />
+      <Sentence parts={app.previewParts} fontSize="25px/1.75" />
+      <div style={{ marginTop: 16 }}>
+        {!errors.length && !warnings.length && (
+          <div style={{ font: `600 13px/1.6 ${F.body}`, color: C.greenInk }}>No problems found.</div>
+        )}
+        <Issues app={app} />
+      </div>
+    </Section>
+  )
+}
+
+/** Save draft, Run on real data, Run live: in that order. */
+function ActionArea({ app, server, live }: { app: App; server: ServerLink; live: LiveRunLink }) {
+  const online = server.status.state === 'online'
+  const blocked = app.issues.errors.length ? app.issues.errors[0].message : null
+  const owner = live.strategyId ? app.state.strategies.find(s => s.id === live.strategyId) ?? null : null
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+      <Section style={{ boxShadow: undefined }}>
+        <Eyebrow style={{ marginBottom: 14 }}>Save</Eyebrow>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
+          {app.isDraft && <PrimaryBtn onClick={app.saveDraft}>Save draft</PrimaryBtn>}
+          {app.isDraft && app.saveText && (
+            <span
+              role="status"
+              style={{ font: `600 13px/1.5 ${F.body}`, color: app.saveState === 'saved' ? C.greenInk : C.muted }}
+            >
+              {app.saveState === 'saved' ? `✓ ${app.saveText}` : app.saveText}
+            </span>
+          )}
+          {(app.isPaperComplete || app.isLive) && <PrimaryBtn onClick={app.edit}>Edit strategy</PrimaryBtn>}
+          {!app.isDraft && (
+            <span style={{ font: `500 12px/1.5 ${F.body}`, color: C.muted }}>
+              {app.isPaperRunning
+                ? 'A simulated run on sample prices is in progress (see Advanced), so the rules are locked.'
+                : app.isPaused ? 'Paused. Resume it from the Live Monitor.' : 'Saved. Edit strategy to change its rules.'}
+            </span>
+          )}
+        </div>
+      </Section>
+
+      {online
+        ? <RealDataRun server={server} spec={app.spec} blocked={blocked} />
+        : (
+          <Section style={{ boxShadow: undefined }}>
+            <Eyebrow>Run on real data</Eyebrow>
+            <div style={{ marginTop: 10, font: `500 13px/1.6 ${F.body}`, color: C.muted }}>
+              Needs the server. {server.status.state === 'offline' ? 'It is offline.' : 'Checking the connection…'}
+            </div>
+          </Section>
+        )}
+
+      <Section style={{ boxShadow: undefined }}>
+        <LiveRunCurrent live={live} strategyName={owner ? displayName(owner) : null} />
+        <div style={{ marginTop: live.state.id ? 22 : 0 }}>
+          <LiveRunStart server={server} live={live} spec={app.spec} strategyId={app.state.selectedId} />
+        </div>
+      </Section>
+    </div>
+  )
+}
+
+/** Everything else, collapsed: the in-browser simulation on sample prices and the compliance notes. */
+function Advanced({ app, server }: { app: App; server: ServerLink }) {
+  return (
+    <details>
+      <summary style={{ cursor: 'pointer', font: `700 11px/1 ${F.body}`, letterSpacing: '.13em', textTransform: 'uppercase', color: C.muted }}>
+        Advanced
+      </summary>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 22, marginTop: 18 }}>
         {app.stale && (
           <div
             style={{
               display: 'flex', alignItems: 'center', gap: 12, padding: '15px 20px',
               borderRadius: 16, background: '#fff6e0', border: '1px solid #edd49a',
-              animation: 'fadein .3s ease',
             }}
           >
-            <span
-              style={{
-                width: 9, height: 9, borderRadius: 2, background: '#c08a12',
-                transform: 'rotate(45deg)',
-              }}
-            />
             <span style={{ font: `600 13px/1.4 ${F.body}`, color: '#6b4e07' }}>
-              Strategy changed since its paper run. Run it on paper again before activating, or restore the tested version.
+              Strategy changed since its simulated run. Run it again before activating the simulation, or restore the tested version.
             </span>
           </div>
         )}
-
-        <RealPrice server={server} spec={app.spec} />
-        <Conditions app={app} server={server} />
-        <ActionStep app={app} />
-        <ExitRules app={app} />
-        <RiskCeiling app={app} />
-
         <Section style={{ boxShadow: undefined }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-            <span style={{ width: 7, height: 7, borderRadius: '50%', background: C.lime }} />
-            <Eyebrow>Plain-language preview · updates live</Eyebrow>
+          <Eyebrow style={{ marginBottom: 8 }}>Simulated run on sample prices</Eyebrow>
+          <div style={{ marginBottom: 16, font: `500 12.5px/1.6 ${F.body}`, color: C.muted }}>
+            Runs in this browser on the built-in sample price feed, not market data. No orders are sent.
           </div>
-          <Sentence parts={app.previewParts} fontSize="25px/1.75" />
+          <SimulatedRun app={app} />
+          <div style={{ marginTop: 14 }}><PaperStatus app={app} /></div>
         </Section>
-
-        <Issues app={app} />
-        <Actions app={app} />
-        <PaperStatus app={app} />
-        <RealDataRun server={server} spec={app.spec} blocked={app.issues.errors.length ? app.issues.errors[0].message : null} />
-        <LiveRunPanel server={server} spec={app.spec} />
+        <ComplianceRail app={app} server={server} sticky={false} />
       </div>
-
-      <ComplianceRail app={app} server={server} sticky={!narrow} />
-    </div>
+    </details>
   )
 }
 
@@ -152,9 +259,9 @@ function Conditions({ app, server }: { app: App; server: ServerLink }) {
         }}
       >
         <div>
-          <Eyebrow style={{ marginBottom: 9 }}>Step 01</Eyebrow>
+          <Eyebrow style={{ marginBottom: 9 }}>Section 2</Eyebrow>
           <h2 style={{ margin: 0, font: `600 27px/1 ${F.display}`, letterSpacing: '-.03em' }}>
-            When this happens
+            2 · Conditions
           </h2>
         </div>
         <div style={{ font: `500 12px/1 ${F.mono}`, color: C.faint }}>{app.condCount}/3</div>
@@ -549,14 +656,11 @@ function TimeInput({
   )
 }
 
-function ActionStep({ app }: { app: App }) {
+function OrderSection({ app }: { app: App }) {
   const S = app.state
   return (
     <Section>
-      <Eyebrow style={{ marginBottom: 9 }}>Step 02</Eyebrow>
-      <h2 style={{ margin: '0 0 22px', font: `600 27px/1 ${F.display}`, letterSpacing: '-.03em' }}>
-        Do this
-      </h2>
+      <StepHead n={3} title="Order size and risk" />
 
       <div
         style={{
@@ -567,14 +671,6 @@ function ActionStep({ app }: { app: App }) {
         <div>
           <Label>Order side</Label>
           <Segmented items={app.sideOpts} disabled={app.locked} />
-        </div>
-        <div>
-          <Label>Stock symbol · auto-filled from condition</Label>
-          <TextField
-            value={S.actionSymbol}
-            onChange={v => app.touch({ actionSymbol: v.toUpperCase() })}
-            disabled={app.locked}
-          />
         </div>
       </div>
 
@@ -616,6 +712,9 @@ function ActionStep({ app }: { app: App }) {
           </div>
         )}
       </div>
+      <div style={{ marginTop: 24 }}>
+        <RiskCeiling app={app} />
+      </div>
     </Section>
   )
 }
@@ -626,9 +725,9 @@ function ExitRules({ app }: { app: App }) {
     <Section style={{ padding: '24px 28px', boxShadow: shadowSm }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <Eyebrow>Step 03 · optional</Eyebrow>
+          <Eyebrow>Section 4</Eyebrow>
           <h2 style={{ margin: 0, font: `600 20px/1 ${F.display}`, letterSpacing: '-.02em' }}>
-            Exit rules
+            4 · Exits (take profit, stop loss)
           </h2>
         </div>
         <HoverBtn
@@ -858,69 +957,48 @@ function Issues({ app }: { app: App }) {
   )
 }
 
-function Actions({ app }: { app: App }) {
+/** The in-browser simulation's lifecycle buttons (sample prices). No real orders: "Go live now" is gone from the UI. */
+function SimulatedRun({ app }: { app: App }) {
   const note = (text: string, color: string = C.muted) => (
     <span style={{ font: `500 12px/1.5 ${F.body}`, color }}>{text}</span>
   )
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
       {app.isDraft && (
-        <PrimaryBtn onClick={app.startPaper} disabled={!app.canStartPaper}>
-          Start paper run
-        </PrimaryBtn>
+        <SecondaryBtn onClick={app.startPaper} disabled={!app.canStartPaper}>
+          Simulated run on sample prices
+        </SecondaryBtn>
       )}
       {app.isDraft && !app.canStartPaper && note(app.startPaperReason, NEG)}
       {app.isPaperRunning && (
         <>
-          <PrimaryBtn onClick={app.stopPaper}>Stop paper run</PrimaryBtn>
+          <SecondaryBtn onClick={app.stopPaper}>Stop simulated run</SecondaryBtn>
           <LinkBtn onClick={app.openBuilderInMonitor}>Watch in Live Monitor →</LinkBtn>
         </>
       )}
-      {app.showGoLive && !app.confirmingGoLive && (
-        <HoverBtn
-          onClick={app.askGoLive}
-          disabled={!app.canGoLive}
-          hover={app.canGoLive ? { background: '#fdf1ed' } : {}}
-          title={app.canGoLive ? undefined : app.goLiveReason}
-          style={{
-            padding: '17px 26px', borderRadius: 999, border: '1px solid #c78d80', background: 'transparent',
-            color: '#8d3120', font: `700 11px/1 ${F.body}`, letterSpacing: '.13em', textTransform: 'uppercase',
-            opacity: app.canGoLive ? 1 : 0.5, cursor: app.canGoLive ? 'pointer' : 'default',
-          }}
-        >
-          Go live now (real orders)
-        </HoverBtn>
-      )}
-      {app.showGoLive && !app.canGoLive && note(`Go live: ${app.goLiveReason}`)}
-      {app.confirmingGoLive && (
-        <div style={{ flexBasis: '100%', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-          {note('This skips the paper run and sends real orders through your broker. Your risk ceiling still applies to every trade.', '#8d3120')}
-          <PrimaryBtn onClick={app.goLive}>Yes, go live</PrimaryBtn>
-          <LinkBtn onClick={app.cancelGoLive}>Cancel</LinkBtn>
-        </div>
-      )}
-      {app.canActivate && (
-        <HoverBtn
-          onClick={app.activate}
-          hover={{ background: '#fff', borderColor: 'rgba(20,20,15,.4)' }}
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: 12, padding: '19px 32px',
-            borderRadius: 999, border: `1px solid ${C.line4}`, background: C.surface,
-            color: C.ink, cursor: 'pointer', font: `700 12px/1 ${F.body}`,
-            letterSpacing: '.14em', textTransform: 'uppercase', animation: 'fadein .3s ease',
-          }}
-        >
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: C.green }} />
-          Activate Strategy
-        </HoverBtn>
-      )}
+      {app.canActivate && <SecondaryBtn onClick={app.activate}>Activate simulation</SecondaryBtn>}
       {(app.isPaperComplete || app.isDraft) && !app.canActivate && app.paperProgress?.status === 'complete' &&
         note(`Activation blocked: ${app.activateReason}`)}
-      {(app.isPaperComplete || app.isLive) && <PrimaryBtn onClick={app.edit}>Edit Strategy</PrimaryBtn>}
       {app.isLive && <LinkBtn onClick={app.openBuilderInMonitor}>Open Live Monitor →</LinkBtn>}
-      {app.isPaused && note('Paused. Resume it from the Live Monitor.')}
       {app.notice && note(app.notice, NEG)}
     </div>
+  )
+}
+
+function SecondaryBtn({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+  return (
+    <HoverBtn
+      onClick={onClick}
+      disabled={disabled}
+      hover={disabled ? {} : { background: '#fff', borderColor: 'rgba(20,20,15,.4)' }}
+      style={{
+        padding: '15px 24px', borderRadius: 999, border: `1px solid ${C.line4}`, background: C.surface,
+        color: C.ink, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1,
+        font: `700 11px/1 ${F.body}`, letterSpacing: '.13em', textTransform: 'uppercase',
+      }}
+    >
+      {children}
+    </HoverBtn>
   )
 }
 

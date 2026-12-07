@@ -144,6 +144,12 @@ export const livePollsAgain = (s: LivePoll) => s.id !== null && (s.run === null 
 
 export const needsAttention = (s: LivePoll) => s.run?.status === 'needs_attention'
 
+/** A run is tracked and in progress (or still loading). */
+export const liveInProgress = (s: LivePoll) => !!s.id && (!s.run || isLiveActive(s.run.status))
+
+/** A new start is blocked: a run is in progress or needs attention. */
+export const liveBlocked = (s: LivePoll) => liveInProgress(s) || needsAttention(s)
+
 export const STAGE_TEXT: Record<LiveStatus, string> = {
   entering: 'Entering: BUY order working',
   holding: 'Holding 1 share: watching target, stop and 15:10 square-off',

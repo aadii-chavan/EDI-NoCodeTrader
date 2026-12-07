@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { defaultSpec } from '@nct/core'
 import type { ModeInfo } from './api'
-import { CONFIRM_PHRASE, liveSpecOf, planLiveStart } from './liveStart'
+import { CONFIRM_PHRASE, NO_EXIT_REASON, exitsText, liveSpecOf, planLiveStart } from './liveStart'
 
 const mode = (dryRun: boolean): ModeInfo => ({
   env: 'live', dryRun, label: dryRun ? 'LIVE DATA' : 'LIVE', orders: { target: 'live', url: 'u', credentials: 'c', realSends: '' },
@@ -28,5 +28,26 @@ describe('planLiveStart', () => {
     expect(planLiveStart(sell, mode(true), '')).toMatchObject({ ok: false, reason: expect.stringMatching(/only buy/) })
     const live = liveSpecOf(spec)
     expect(live).toMatchObject({ entryMode: 'immediate', conditions: [], action: spec.action, exits: spec.exits })
+  })
+})
+
+describe('live run exits', () => {
+  const withExits = (takeProfitPct: number | null, stopLossPct: number | null) => ({ ...spec, exits: { ...spec.exits, takeProfitPct, stopLossPct } })
+
+  it('refuses to start without a take profit or a stop loss, and says why', () => {
+    for (const m of [mode(true), mode(false)]) {
+      expect(planLiveStart(withExits(null, null), m, CONFIRM_PHRASE)).toEqual({ ok: false, reason: NO_EXIT_REASON })
+    }
+    expect(NO_EXIT_REASON).toMatch(/take profit or a stop loss/)
+    expect(planLiveStart(withExits(0.3, null), mode(true), '')).toMatchObject({ ok: true })
+    expect(planLiveStart(withExits(null, 0.3), mode(true), '')).toMatchObject({ ok: true })
+  })
+
+  it('shows the actual exit values, only the ones set, never "none"', () => {
+    expect(exitsText(withExits(0.3, 0.5))).toBe('take profit at +0.3% or stop loss at −0.5%')
+    expect(exitsText(withExits(4, null))).toBe('take profit at +4%')
+    expect(exitsText(withExits(null, 2))).toBe('stop loss at −2%')
+    expect(exitsText(withExits(null, null))).toBeNull()
+    for (const e of [withExits(0.3, null), withExits(null, 1), withExits(1, 1)]) expect(exitsText(e)).not.toMatch(/none/i)
   })
 })

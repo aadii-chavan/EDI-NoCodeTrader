@@ -66,6 +66,11 @@ export type AppState = {
   /** The signed-in user's strategies and the one open in the builder. */
   strategies: Strategy[]
   selectedId: string | null
+  /** Drafts with changes not saved yet: id -> last saved version (null: never saved). See drafts.ts. */
+  unsaved: Record<string, Strategy | null>
+  /** The draft just saved with Save draft (shows "Saved" until it is edited again), and a tick to flush storage. */
+  savedFlash: string | null
+  saveTick: number
   /** Why the last lifecycle action was refused (empty when it succeeded). */
   notice: string
   /** The "go live with real orders, no paper run" confirmation is showing. */

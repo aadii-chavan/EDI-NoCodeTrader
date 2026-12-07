@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer } from 'react'
+import { useCallback, useEffect, useReducer, useState } from 'react'
 import { LIVE_IDLE, LIVE_POLL_MS, livePoll, livePollsAgain } from './poll'
 import type { LivePoll } from './poll'
 import type { LiveStartPlan } from './liveStart'
@@ -23,9 +23,39 @@ const saveId = (id: string | null) => {
   }
 }
 
+/** Which strategy started the tracked run (the server's run has only the spec). Kept with the id. */
+export const LIVE_OWNER_KEY = 'nct.liveRunStrategy'
+type Owner = { runId: string; strategyId: string }
+
+const savedOwner = (): Owner | null => {
+  try {
+    const v = JSON.parse(localStorage.getItem(LIVE_OWNER_KEY) ?? 'null') as Owner | null
+    return v && typeof v.runId === 'string' && typeof v.strategyId === 'string' ? v : null
+  } catch {
+    return null
+  }
+}
+const saveOwner = (o: Owner | null) => {
+  try {
+    if (o) localStorage.setItem(LIVE_OWNER_KEY, JSON.stringify(o))
+    else localStorage.removeItem(LIVE_OWNER_KEY)
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** The strategy that started run `id`, if this browser started it. */
+export const ownerOf = (owner: Owner | null, id: string | null) => (owner && id && owner.runId === id ? owner.strategyId : null)
+
+/**
+ * The one live-run tracker of the app: App creates it once and passes it to
+ * the Builder and the Live Monitor, so there is one poller and one state.
+ */
 export type LiveRunLink = {
   state: LivePoll
-  start: (plan: Extract<LiveStartPlan, { ok: true }>) => void
+  /** The strategy that started the tracked run, when started from this browser. */
+  strategyId: string | null
+  start: (plan: Extract<LiveStartPlan, { ok: true }>, strategyId: string | null) => void
   stop: () => void
   ack: () => void
   clear: () => void
@@ -41,6 +71,8 @@ export function useLiveRun(server: ServerLink): LiveRunLink {
   const { id } = state
 
   useEffect(() => saveId(id), [id])
+  const [owner, setOwner] = useState<Owner | null>(savedOwner)
+  useEffect(() => saveOwner(owner), [owner])
 
   const again = livePollsAgain(state)
   useEffect(() => {
@@ -56,9 +88,12 @@ export function useLiveRun(server: ServerLink): LiveRunLink {
     }
   }, [id, again, state, api])
 
-  const start = useCallback((plan: Extract<LiveStartPlan, { ok: true }>) => {
+  const start = useCallback((plan: Extract<LiveStartPlan, { ok: true }>, strategyId: string | null) => {
     dispatch({ type: 'request', busy: 'start' })
-    void api.startLiveRun(plan.spec, plan.confirm).then(result => dispatch({ type: 'started', result }))
+    void api.startLiveRun(plan.spec, plan.confirm).then(result => {
+      if (result.ok) setOwner(strategyId ? { runId: result.data.id, strategyId } : null)
+      dispatch({ type: 'started', result })
+    })
   }, [api])
 
   const stop = useCallback(() => {
@@ -73,5 +108,5 @@ export function useLiveRun(server: ServerLink): LiveRunLink {
     void api.ackLiveRun(id, 'Acknowledged in the web app after checking the Dhan app.').then(result => dispatch({ type: 'acted', result }))
   }, [api, id])
 
-  return { state, start, stop, ack, clear: () => dispatch({ type: 'clear' }) }
+  return { state, strategyId: ownerOf(owner, id), start, stop, ack, clear: () => dispatch({ type: 'clear' }) }
 }

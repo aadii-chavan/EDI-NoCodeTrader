@@ -14,11 +14,14 @@ import { useApp } from './state/useApp'
 import type { AppProps } from './state/types'
 import { useServer } from './server/useServer'
 import { useRefPrices } from './server/useRefPrices'
+import { useLiveRun } from './server/useLiveRun'
 
 export default function App(props: Partial<AppProps> = {}) {
   const app = useApp(props)
   const server = useServer()
   useRefPrices(server)
+  // The one live-run tracker (one poller), shared by the Builder and the Live Monitor.
+  const live = useLiveRun(server)
 
   return (
     <div style={{ minHeight: '100vh', background: C.bg, padding: '22px 26px 90px' }}>
@@ -30,8 +33,8 @@ export default function App(props: Partial<AppProps> = {}) {
       )}
 
       {app.isStrategies && <Strategies app={app} />}
-      {app.isBuilder && <Builder app={app} server={server} />}
-      {app.isMonitor && <Monitor app={app} />}
+      {app.isBuilder && <Builder app={app} server={server} live={live} />}
+      {app.isMonitor && <Monitor app={app} server={server} live={live} />}
       {app.isAudit && <Audit app={app} />}
       {app.isSettings && <Settings app={app} server={server} />}
 
