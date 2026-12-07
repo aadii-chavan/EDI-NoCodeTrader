@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { NOTIFS, SAMPLE_STRATEGIES } from '../data/mock'
+import { NOTIFS } from '../data/mock'
 import { INSTRUMENTS } from '../data/instruments'
 import { inr, priceOf } from '../lib/format'
 import { clearSession, loadSession, nameFromEmail, saveSession } from '../lib/session'
-import { MARKET_OPEN_MIN, istDayStart, istParts, istTime, isTradingDay, previousTradingDay } from '../engine/market'
-import { buildReport, createPaperRun, requiredDays, stepPaperRun } from '../engine/paper'
+import type { Session } from '../lib/session'
+import { istDayStart } from '../engine/market'
+import { buildReport, requiredDays } from '../engine/paper'
 import type { PaperEvent, PaperRun } from '../engine/types'
 import {
   COMPARATOR_HINT, INDICATORS, TIMEFRAMES, comparatorSpec, defaultCondition, indicatorSpec,
@@ -19,13 +20,14 @@ import { canActivate, canStartPaper, isLocked, transition } from './lifecycle'
 import type { LifecycleAction } from './lifecycle'
 import { createStrategy, defaultSpec, displayName, renameStrategy, specHash, strategySentence, updateSpec } from './strategy'
 import type { Strategy } from './strategy'
-import { hasStoredStrategies, localStrategyRepo, memoryStrategyRepo } from './strategyStore'
-import type { StrategyRepo } from './strategyStore'
+import { moveUserData, normEmail, removeUserData, saveStrategies } from './strategyStore'
+import { loadUserStrategies } from './userData'
+import type { UserLoad } from './userData'
 import { errorsOf, validateSpec, warningsOf } from './strategyValidate'
 import { FORM_DAYS, formFromSpec, specFromForm } from './strategyForm'
 import { readPaperSpeed } from './paperClock'
-import { FEED, newAlgoId, usePaperRunner } from './usePaperRunner'
-import { SCREEN_LABEL, guardRoute, hashToRoute, routeToHash, titleFor } from './route'
+import { FEED, makeAlgoId, takenAlgoIds, usePaperRunner } from './usePaperRunner'
+import { SCREEN_LABEL, guardRoute, hashToRoute, routeToHash, startRoute, titleFor } from './route'
 import type { Route } from './route'
 import type { AppProps, AppState, CondDraft, Pill, Screen } from './types'
 
@@ -43,24 +45,6 @@ const newId = () => `s-${Date.now().toString(36)}-${Math.random().toString(36).s
 const IST_TIME: Intl.DateTimeFormatOptions = { hour12: false, timeZone: 'Asia/Kolkata' }
 const istClock = (t: number) => new Date(t).toLocaleTimeString('en-IN', IST_TIME)
 const istDay = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'Asia/Kolkata' })
-
-/** Live/paused samples get a live run from the latest session that has started, so the monitor has history. */
-function seedSamples(now: number): Strategy[] {
-  const day = isTradingDay(now) && istParts(now).minutes >= MARKET_OPEN_MIN ? now : previousTradingDay(now)
-  const start = istTime(day, MARKET_OPEN_MIN)
-  return SAMPLE_STRATEGIES.map(s => {
-    const base = { ...structuredClone(s), createdAt: now, updatedAt: now }
-    if (s.status !== 'live' && s.status !== 'paused') return base
-    const run = createPaperRun(specHash(s.spec), start, { mode: 'live' })
-    return { ...base, live: stepPaperRun(run, s.spec, FEED, now, { algoId: s.algoId }).run }
-  })
-}
-
-function loadStrategies(repo: StrategyRepo, empty: boolean, now: number): Strategy[] {
-  if (empty) return []
-  if (!hasStoredStrategies()) return seedSamples(now)
-  return repo.list()
-}
 
 const selectedOf = (s: AppState) => s.strategies.find(x => x.id === s.selectedId) ?? null
 /** The builder form is editable only for drafts. */
@@ -155,6 +139,7 @@ const INITIAL: AppState = {
   disconnect: 'idle', deleteText: '', allPaused: false,
   ...formFromSpec(defaultSpec()),
   suggest: null,
+  owner: null, loadNote: '',
   strategies: [], selectedId: null, notice: '', now: 0,
   renaming: null,
   monitorId: null,
@@ -175,29 +160,23 @@ const CLOSE_OVERLAYS: Partial<AppState> = {
 }
 
 /**
- * First render: a URL hash (deep link, refresh, back/forward into the app)
- * wins; then an explicit `?stage=` (a debug override, applied unguarded); then
- * the saved session decides between the log-in form and the app.
+ * First render: only a saved session signs the visitor in. A URL hash (deep
+ * link, refresh, back/forward into the app) wins; then a dev-only `?stage=`;
+ * then the session decides between the app and log in. Always guarded.
  */
-function initialState(propsIn: Partial<AppProps>, strategies: Strategy[], now: number): AppState {
-  const s0 = initialRoute(propsIn, { ...INITIAL, strategies, now })
-  return s0.screen === 'builder' && s0.stage === 'app' ? { ...s0, ...ensureSelected(s0) } : s0
-}
-
-function initialRoute(propsIn: Partial<AppProps>, base: AppState): AppState {
-  const session = loadSession()
+function initialState(propsIn: Partial<AppProps>, session: Session | null, load: UserLoad, owner: string | null, now: number): AppState {
   const s: AppState = {
-    ...base,
-    signedIn: !!session || propsIn.startStage === 'app' || propsIn.startStage === 'broker',
-    brokerLinked: session ? session.broker !== null : propsIn.startStage !== 'broker',
+    ...INITIAL,
+    strategies: load.strategies, loadNote: load.note, owner, now,
+    signedIn: !!session,
+    brokerLinked: !!session && session.broker !== null,
     profileName: session?.name || INITIAL.profileName,
     profileEmail: session?.email || INITIAL.profileEmail,
     brokerName: session?.broker || INITIAL.brokerName,
   }
   const fromHash = typeof window === 'undefined' ? null : hashToRoute(window.location.hash)
-  if (fromHash) return { ...s, ...guardRoute({ ...routeOf(s), ...fromHash }, accessOf(s)) }
-  if (propsIn.startStage) return { ...s, stage: propsIn.startStage }
-  return { ...s, ...guardRoute({ ...routeOf(s), stage: session ? 'app' : 'login' }, accessOf(s)) }
+  const s0 = { ...s, ...startRoute(routeOf(s), accessOf(s), fromHash, propsIn.startStage) }
+  return s0.screen === 'builder' && s0.stage === 'app' ? { ...s0, ...ensureSelected(s0) } : s0
 }
 
 /** The current URL with `?stage=` dropped (the hash takes over) and a new hash. */
@@ -210,16 +189,17 @@ function urlWithHash(hash: string): string {
 
 export function useApp(propsIn: Partial<AppProps> = {}) {
   const props = { ...DEFAULT_PROPS, ...propsIn }
+  // The zero-data variant (?empty=1) starts empty and never reads or writes the store.
   const empty = props.emptyState === true
-  // The zero-data variant (?empty=1) keeps strategies in memory only.
-  const [repo] = useState<StrategyRepo>(() => (empty ? memoryStrategyRepo() : localStrategyRepo()))
   const [S, setRaw] = useState<AppState>(() => {
     const real = Date.now()
-    const strategies = loadStrategies(repo, empty, real)
+    const session = loadSession()
+    const owner = session && !empty ? session.email : null
+    const load: UserLoad = owner ? loadUserStrategies(owner, real) : { strategies: [], note: '' }
     // With ?paperSpeed the simulated clock may already be ahead of real time.
     const fast = readPaperSpeed(window.location.search, import.meta.env.DEV) > 1
-    const ahead = fast ? Math.max(real, ...strategies.map(x => runOf(x)?.cursor ?? 0)) : real
-    return initialState(propsIn, strategies, ahead)
+    const ahead = fast ? Math.max(real, ...load.strategies.map(x => runOf(x)?.cursor ?? 0)) : real
+    return initialState(propsIn, session, load, owner, ahead)
   })
   // Leaving a form that shouldn't be revisited with Back (log in, sign up, the
   // broker hand-off) replaces its history entry instead of pushing a new one.
@@ -240,6 +220,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     setRaw(s => {
       const st = s.strategies.find(x => x.id === id)
       if (!st) return s
+      const newAlgoId = () => makeAlgoId(takenAlgoIds(s.strategies))
       const r = transition(st, action, { now: s.now, instruments: INSTRUMENTS, newAlgoId })
       if (!r.ok) return { ...s, notice: r.reason }
       return { ...s, notice: '', strategies: s.strategies.map(x => (x.id === st.id ? r.strategy : x)) }
@@ -250,25 +231,36 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
   const brokerDownProp = props.connectionLost === true
   usePaperRunner(setRaw, brokerDownProp)
 
-  // Persist strategies, throttled while runs tick; flushed when the page is hidden.
-  const latest = useRef(S.strategies)
+  // Persist the owner's strategies under their own key, throttled while runs
+  // tick; flushed when the page is hidden and before the owner changes.
+  const latest = useRef({ owner: S.owner, strategies: S.strategies })
   const saveTimer = useRef<number | null>(null)
+  const flushSave = useCallback(() => {
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    saveTimer.current = null
+    const { owner, strategies } = latest.current
+    if (owner) saveStrategies(owner, strategies)
+  }, [])
   useEffect(() => {
-    latest.current = S.strategies
+    latest.current = { owner: S.owner, strategies: S.strategies }
     if (saveTimer.current !== null) return
-    saveTimer.current = window.setTimeout(() => {
-      saveTimer.current = null
-      repo.replaceAll(latest.current)
-    }, SAVE_MS)
-  }, [S.strategies, repo])
+    saveTimer.current = window.setTimeout(flushSave, SAVE_MS)
+  }, [S.owner, S.strategies, flushSave])
   useEffect(() => {
-    const flush = () => repo.replaceAll(latest.current)
-    window.addEventListener('pagehide', flush)
+    window.addEventListener('pagehide', flushSave)
     return () => {
-      window.removeEventListener('pagehide', flush)
-      flush()
+      window.removeEventListener('pagehide', flushSave)
+      flushSave()
     }
-  }, [repo])
+  }, [flushSave])
+
+  /** Switches the store to a signed-in user: their strategies, or the samples on a first sign-in. */
+  const signedInAs = (email: string, now: number): Partial<AppState> => {
+    if (empty) return { owner: null, strategies: [], loadNote: '', selectedId: null }
+    const load = loadUserStrategies(email, now)
+    latest.current = { owner: email, strategies: load.strategies }
+    return { owner: email, strategies: load.strategies, loadNote: load.note, selectedId: null, monitorId: null }
+  }
 
   /* ── URL sync: each page gets its own history entry ── */
   const route = routeOf(S)
@@ -334,12 +326,24 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     [set],
   )
 
-  /** Ends the demo session and returns to log in (or sign up) with a clean slate. */
-  const signOut = useCallback((stage: 'login' | 'signup') => {
+  /**
+   * Ends the demo session and returns to log in (or sign up) with a clean
+   * slate. The user's strategies stay in their own key for next time; with
+   * `deleteData` (delete account) every key of that user is removed instead.
+   */
+  const signOut = useCallback((stage: 'login' | 'signup', deleteData = false) => {
+    if (deleteData) {
+      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+      saveTimer.current = null
+      const { owner } = latest.current
+      if (owner) removeUserData(owner)
+    } else {
+      flushSave()
+    }
+    latest.current = { owner: null, strategies: [] }
     clearSession()
-    // Strategies belong to this browser's store, not the session, so they stay.
-    setRaw(s => ({ ...INITIAL, stage, strategies: s.strategies, now: s.now }))
-  }, [])
+    setRaw(s => ({ ...INITIAL, stage, now: s.now }))
+  }, [flushSave])
 
   /** Applies an edit to condition i (drafts only). */
   const setDraft = useCallback(
@@ -891,7 +895,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       replaceNext.current = true
       // New accounts still have to connect a broker — step 2 of 2 by design.
       set({
-        ...CLOSE_OVERLAYS, stage: 'broker', brokerStep: 'select', brokerPick: null,
+        ...CLOSE_OVERLAYS, ...signedInAs(email, S.now), stage: 'broker', brokerStep: 'select', brokerPick: null,
         signedIn: true, brokerLinked: false,
         profileName: name, profileEmail: email, suPw: '', suPw2: '',
       })
@@ -913,7 +917,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       saveSession({ name, email, broker: S.brokerName })
       replaceNext.current = true
       set({
-        ...CLOSE_OVERLAYS, stage: 'app', screen: 'strategies',
+        ...CLOSE_OVERLAYS, ...signedInAs(email, S.now), stage: 'app', screen: 'strategies',
         signedIn: true, brokerLinked: true, profileName: name, profileEmail: email, liPw: '',
       })
     },
@@ -958,6 +962,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     connSummary,
 
     /* strategies overview */
+    loadNote: S.loadNote,
+    dismissLoadNote: () => set({ loadNote: '' }),
     strats, hasStrats: strats.length > 0, noStrats: strats.length === 0,
     activeCount: strats.filter(t => t.isActive).length,
     aggStats: [
@@ -991,7 +997,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     deactivateAll: () => set(s => ({ allPaused: !s.allPaused })),
     deactivateLabel: S.allPaused ? 'All deactivated' : 'Deactivate all',
     deleteArmed: S.deleteText.trim().toUpperCase() === 'DELETE',
-    doDelete: () => signOut('signup'),
+    doDelete: () => signOut('signup', true),
 
     /* profile + password (demo: kept in memory and the local session only) */
     profileEditing: S.profileEditing,
@@ -1003,14 +1009,21 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     onProfileDraft: (k: 'name' | 'email', v: string) =>
       set(s => ({ profileDraft: { ...s.profileDraft, [k]: v } })),
     cancelEditProfile: () => set({ profileEditing: false }),
-    saveProfile: () =>
-      set(s => {
-        const email = s.profileDraft.email.trim()
-        if (!EMAIL_RE.test(email)) return {}
-        const name = s.profileDraft.name.trim() || nameFromEmail(email)
-        saveSession({ name, email, broker: s.brokerLinked ? s.brokerName : null })
-        return { profileEditing: false, profileName: name, profileEmail: email }
-      }),
+    saveProfile: () => {
+      const email = S.profileDraft.email.trim()
+      if (!EMAIL_RE.test(email)) return
+      const name = S.profileDraft.name.trim() || nameFromEmail(email)
+      saveSession({ name, email, broker: S.brokerLinked ? S.brokerName : null })
+      // A new email is a new store key: move this user's data with it.
+      const owner = latest.current.owner
+      const moved = owner !== null && normEmail(owner) !== normEmail(email)
+      if (moved) {
+        flushSave()
+        moveUserData(owner, email)
+        latest.current = { ...latest.current, owner: email }
+      }
+      set({ profileEditing: false, profileName: name, profileEmail: email, ...(moved ? { owner: email } : null) })
+    },
     pwOpen: S.pwOpen,
     pwMsg: S.pwMsg,
     togglePwForm: () =>

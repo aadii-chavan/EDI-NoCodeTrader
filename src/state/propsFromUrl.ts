@@ -6,14 +6,16 @@ const STAGES: Stage[] = ['app', 'signup', 'login', 'broker']
  * The design mockup exposed these as editor props. There is no equivalent panel
  * here, so read them from the query string instead — e.g.
  * `?stage=login`, `?stage=signup`, `?empty=1`, `?offline=1`, `?ghost=0`, `?pills=0`.
- * `?stage=` also overrides the saved session.
+ * `?stage=` is a development aid only: it is ignored in production builds, and
+ * even in development it only picks the first page; the route guard still
+ * applies, so a signed-out visitor never reaches the app.
  */
-export function propsFromUrl(search = window.location.search): Partial<AppProps> {
+export function propsFromUrl(search = window.location.search, dev: boolean = import.meta.env.DEV): Partial<AppProps> {
   const q = new URLSearchParams(search)
   const out: Partial<AppProps> = {}
 
   const stage = q.get('stage')
-  if (stage && (STAGES as string[]).includes(stage)) out.startStage = stage as Stage
+  if (dev && stage && (STAGES as string[]).includes(stage)) out.startStage = stage as Stage
 
   const flag = (key: string) => {
     const v = q.get(key)

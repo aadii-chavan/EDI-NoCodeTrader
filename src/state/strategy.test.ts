@@ -6,7 +6,6 @@ import {
   specHash, strategySentence, updateSpec,
 } from './strategy'
 import type { Strategy, StrategySpec } from './strategy'
-import { STORE_VERSION, localStrategyRepo, memoryStrategyRepo } from './strategyStore'
 import { validateSpec } from './strategyValidate'
 
 const T0 = 1_000
@@ -29,6 +28,13 @@ describe('specHash', () => {
     const a = spec()
     const reordered = Object.fromEntries(Object.entries(a).reverse()) as StrategySpec
     expect(specHash(reordered)).toBe(specHash(a))
+  })
+
+  it('is a 64-bit hex hash, distinct for many near-identical specs', () => {
+    expect(specHash(spec())).toMatch(/^[0-9a-f]{16}$/)
+    const seen = new Set<string>()
+    for (let r = 1; r <= 5000; r++) seen.add(specHash(spec({ riskCeiling: r })))
+    expect(seen.size).toBe(5000)
   })
 
   it('excludes the name (it is not part of the spec)', () => {
@@ -77,42 +83,6 @@ describe('strategy helpers', () => {
     const text = strategySentence(spec({ window: { start: '09:30', end: '14:00', days: [1, 3] } }))
       .map(p => p.t).join('')
     expect(text).toBe('When RELIANCE price crosses above ₹2,850 on the daily chart between 09:30–14:00 on Mon, Wed, buy a volatility-adjusted quantity of RELIANCE, risking no more than ₹5,000 on the trade. Exit at +4% profit or −2% loss.')
-  })
-})
-
-describe('strategy store', () => {
-  const fakeStorage = () => {
-    const m = new Map<string, string>()
-    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m }
-  }
-
-  it('round-trips through storage with a version', () => {
-    const st = fakeStorage()
-    const repo = localStrategyRepo(st)
-    repo.create(draft())
-    repo.update(renameStrategy(draft(), 'Renamed', 2))
-    expect(repo.get('s1')?.name).toBe('Renamed')
-    expect(JSON.parse(st.m.get('nct.strategies')!).version).toBe(STORE_VERSION)
-    repo.remove('s1')
-    expect(repo.list()).toEqual([])
-  })
-
-  it('ignores corrupt or other-version data, and survives a throwing storage', () => {
-    const st = fakeStorage()
-    st.setItem('nct.strategies', '{not json')
-    expect(localStrategyRepo(st).list()).toEqual([])
-    st.setItem('nct.strategies', JSON.stringify({ version: 99, strategies: [draft()] }))
-    expect(localStrategyRepo(st).list()).toEqual([])
-    const broken = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') } }
-    const repo = localStrategyRepo(broken)
-    expect(() => repo.create(draft())).not.toThrow()
-    expect(repo.list()).toEqual([])
-  })
-
-  it('has an in-memory implementation', () => {
-    const repo = memoryStrategyRepo()
-    repo.create(draft())
-    expect(repo.list()).toHaveLength(1)
   })
 })
 

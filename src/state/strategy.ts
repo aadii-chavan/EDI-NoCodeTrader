@@ -4,7 +4,7 @@
  * plain JSON; helpers never read the clock — `now` is passed in.
  */
 import type { PaperRun } from '../engine/types'
-import { conditionsSentence, hashJson } from './conditions'
+import { conditionsSentence, hash64 } from './conditions'
 import type { Join, SentencePart, StrategyCondition, Timeframe } from './conditions'
 import { inr } from '../lib/format'
 
@@ -58,9 +58,12 @@ export type Strategy = {
   updatedAt: number
 }
 
-/** Fingerprint of everything that changes how a strategy trades. The name is not part of the spec. */
-export function specHash(spec: StrategySpec): number {
-  return hashJson(spec)
+/**
+ * Fingerprint of everything that changes how a strategy trades: a 64-bit hash
+ * of the spec's canonical JSON. The name is not part of the spec.
+ */
+export function specHash(spec: StrategySpec): string {
+  return hash64(spec)
 }
 
 export function displayName(s: Pick<Strategy, 'name' | 'spec'>): string {

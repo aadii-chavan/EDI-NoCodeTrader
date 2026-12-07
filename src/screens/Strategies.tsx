@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { C, F, NEG, POS, shadowSm } from '../lib/theme'
 import { HoverBtn, HoverDiv } from '../components/Hoverable'
-import { Eyebrow, Sentence } from '../components/ui'
+import { Banner, Eyebrow, Sentence } from '../components/ui'
 import type { App } from '../state/useApp'
 
 export function Strategies({ app }: { app: App }) {
@@ -10,6 +10,11 @@ export function Strategies({ app }: { app: App }) {
 
   return (
     <div style={{ maxWidth: 1180, margin: '0 auto' }}>
+      {app.loadNote && (
+        <div style={{ marginBottom: 24 }}>
+          <Banner onDismiss={app.dismissLoadNote}>{app.loadNote}</Banner>
+        </div>
+      )}
       {app.noStrats && <EmptyState app={app} />}
       {app.hasStrats && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 30 }}>

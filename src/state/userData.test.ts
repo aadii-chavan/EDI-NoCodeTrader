@@ -1,0 +1,216 @@
+import { describe, expect, it } from 'vitest'
+import { INSTRUMENTS } from '../data/instruments'
+import { SAMPLE_STRATEGIES } from '../data/mock'
+import { FixtureFeed } from '../engine/feed'
+import { MIN_PAPER_DAYS } from '../engine/paper'
+import { canActivate, hasVerifiedPaperRun, reconcileStatus, transition } from './lifecycle'
+import { propsFromUrl } from './propsFromUrl'
+import { startRoute } from './route'
+import type { Route } from './route'
+import { createStrategy, defaultSpec, specHash } from './strategy'
+import type { Strategy } from './strategy'
+import { parseStrategy } from './strategyShape'
+import {
+  LEGACY_KEY, STORE_VERSION, backupKey, ledgerKey, loadStrategies, moveUserData, removeUserData,
+  saveStrategies, strategiesKey,
+} from './strategyStore'
+import { makeAlgoId, takenAlgoIds } from './usePaperRunner'
+import { completedPaperRun, loadUserStrategies, reconcileAll, seedSamples } from './userData'
+
+const NOW = Date.parse('2026-09-17T12:00:00Z') // Thu 17:30 IST
+const feed = new FixtureFeed(INSTRUMENTS)
+
+const memStorage = () => {
+  const m = new Map<string, string>()
+  return {
+    m,
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+  }
+}
+const stored = (list: unknown[], version = STORE_VERSION) => JSON.stringify({ version, strategies: list })
+const draft = (id = 's1'): Strategy => createStrategy({ id, now: 1 })
+/** A strategy with a genuine completed paper run of its spec. */
+const verified = (id = 'v1'): Strategy => {
+  const s = draft(id)
+  return { ...s, status: 'paper_complete', paper: completedPaperRun(s.spec, NOW, feed) }
+}
+const ctx = { now: NOW, instruments: INSTRUMENTS, newAlgoId: () => 'NCT-1111-AA' }
+
+describe('per-user strategy store', () => {
+  it('keeps each user separate, with case-insensitive emails', () => {
+    const st = memStorage()
+    saveStrategies('Ana@X.com', [draft('a')], st)
+    saveStrategies('bo@x.com', [draft('b')], st)
+    expect(st.m.has('nct.strategies:ana@x.com')).toBe(true)
+    expect(loadStrategies(' ana@x.COM ', NOW, st).strategies.map(s => s.id)).toEqual(['a'])
+    expect(loadStrategies('bo@x.com', NOW, st).strategies.map(s => s.id)).toEqual(['b'])
+    expect(loadStrategies('new@x.com', NOW, st)).toMatchObject({ fresh: true, strategies: [] })
+  })
+
+  it('migrates the old shared key into the first user once, then deletes it', () => {
+    const st = memStorage()
+    st.setItem(LEGACY_KEY, stored([draft('old')]))
+    expect(loadStrategies('ana@x.com', NOW, st).strategies.map(s => s.id)).toEqual(['old'])
+    expect(st.m.has(LEGACY_KEY)).toBe(false)
+    expect(loadStrategies('bo@x.com', NOW, st).fresh).toBe(true)
+  })
+
+  it('backs up unreadable or newer data instead of overwriting it, and starts empty', () => {
+    const st = memStorage()
+    st.setItem(strategiesKey('a@x.com'), '{not json')
+    expect(loadStrategies('a@x.com', NOW, st)).toMatchObject({ strategies: [], fresh: false, backedUp: 'unreadable' })
+    expect(st.getItem(backupKey('a@x.com'))).toBe('{not json')
+    st.setItem(strategiesKey('b@x.com'), stored([draft()], STORE_VERSION + 1))
+    expect(loadStrategies('b@x.com', NOW, st).backedUp).toBe('newer')
+    expect(st.getItem(backupKey('b@x.com'))).toContain('"version":2')
+    // a second backup never overwrites the first
+    st.setItem(strategiesKey('a@x.com'), 'garbage')
+    loadStrategies('a@x.com', NOW, st)
+    expect(st.getItem(backupKey('a@x.com'))).toBe('{not json')
+    expect(st.getItem(`${backupKey('a@x.com')}.${NOW}`)).toBe('garbage')
+  })
+
+  it('drops invalid strategies and counts them instead of crashing', () => {
+    const st = memStorage()
+    const live = { ...verified(), status: 'live' }
+    st.setItem(strategiesKey('a@x.com'), stored([
+      draft('ok'), {}, { ...draft('x'), spec: null }, draft('ok'),
+      { ...live, id: 'zero-sl', spec: { ...live.spec, exits: { takeProfitPct: 4, stopLossPct: 0 } } },
+    ]))
+    // non-finite numbers survive JSON as 1e999 = Infinity
+    const raw = st.getItem(strategiesKey('a@x.com'))!.replace('"riskCeiling":5000', '"riskCeiling":1e999')
+    st.setItem(strategiesKey('a@x.com'), raw)
+    const r = loadStrategies('a@x.com', NOW, st)
+    // the first 'ok' now has an infinite ceiling and is dropped; its duplicate id is kept
+    expect(r.strategies.map(s => s.id)).toEqual(['ok'])
+    expect(r.dropped).toBe(4)
+  })
+
+  it('rejects zero capital, zero stops on runnable strategies and unknown values', () => {
+    const d = draft()
+    expect(parseStrategy(d)).toEqual(d)
+    expect(parseStrategy({ ...d, spec: { ...d.spec, paperCapital: 0 } })).toBeNull()
+    expect(parseStrategy({ ...d, status: 'gone' })).toBeNull()
+    expect(parseStrategy({ ...d, spec: { ...d.spec, action: { ...d.spec.action, side: 'HOLD' } } })).toBeNull()
+    // a draft may hold a half-typed (0) stop; a paper-complete strategy may not
+    const zero = { ...d.spec, exits: { takeProfitPct: 4, stopLossPct: 0 } }
+    expect(parseStrategy({ ...d, spec: zero })).not.toBeNull()
+    expect(parseStrategy({ ...verified(), spec: zero })).toBeNull()
+    // runs saved with the old numeric hash load, but can never match
+    const old = { ...verified(), paper: { ...verified().paper!, specHash: 12345 } }
+    expect(parseStrategy(old)?.paper?.specHash).toBe('legacy-12345')
+  })
+
+  it('removes every key of a deleted user and moves data on an email change', () => {
+    const st = memStorage()
+    saveStrategies('a@x.com', [draft()], st)
+    st.setItem(ledgerKey('a@x.com'), '[]')
+    saveStrategies('b@x.com', [draft('b')], st)
+    moveUserData('a@x.com', 'c@x.com', st)
+    expect(st.m.has(strategiesKey('a@x.com'))).toBe(false)
+    expect(st.getItem(ledgerKey('c@x.com'))).toBe('[]')
+    moveUserData('a@x.com', 'c@x.com', st) // second call is a no-op
+    expect(loadStrategies('c@x.com', NOW, st).strategies).toHaveLength(1)
+    removeUserData('c@x.com', st)
+    expect([...st.m.keys()]).toEqual([strategiesKey('b@x.com')])
+  })
+})
+
+describe('status repair on load', () => {
+  it('demotes live/paused strategies without a completed paper run of the current spec', () => {
+    const fake = { ...draft(), status: 'live' as const, algoId: 'NCT-1-AA' }
+    expect(reconcileStatus(fake)).toMatchObject({ status: 'draft', algoId: null })
+    const live = transition(verified(), { type: 'activate' }, ctx).strategy
+    expect(live.status).toBe('live')
+    expect(reconcileStatus(live)).toBe(live)
+    // the spec was edited by hand after the paper run
+    const edited = { ...live, spec: { ...live.spec, riskCeiling: 4000 } }
+    const fixed = reconcileStatus(edited)
+    expect(fixed.status).toBe('draft')
+    expect(fixed.live?.status).toBe('stopped')
+    expect(reconcileStatus({ ...draft(), status: 'paper_complete' }).status).toBe('draft')
+    expect(reconcileStatus({ ...draft(), status: 'paper_running' })).toMatchObject({ status: 'draft', paper: null })
+  })
+
+  it('gives duplicate Algo-IDs a fresh one', () => {
+    const live = transition(verified(), { type: 'activate' }, ctx).strategy
+    const twin = { ...live, id: 'twin' }
+    const { strategies } = reconcileAll([live, twin], () => 'NCT-2222-BB')
+    expect(strategies.map(s => s.algoId)).toEqual(['NCT-1111-AA', 'NCT-2222-BB'])
+  })
+
+  it('reports what it repaired in one line', () => {
+    const st = memStorage()
+    st.setItem(strategiesKey('a@x.com'), stored([{ ...draft(), status: 'live', algoId: 'X' }, {}]))
+    const r = loadUserStrategies('a@x.com', NOW, st, feed)
+    expect(r.strategies[0].status).toBe('draft')
+    expect(r.note).toMatch(/1 saved strategy was unreadable/)
+    expect(r.note).toMatch(/1 strategy was moved back to draft/)
+  })
+})
+
+describe('sample strategies', () => {
+  it('are never seeded live, and paper-complete ones carry a genuine completed run', () => {
+    const seeded = seedSamples(NOW, feed)
+    expect(seeded.some(s => s.status === 'live' || s.status === 'paused')).toBe(false)
+    expect(seeded.every(s => s.algoId === null)).toBe(true)
+    const done = seeded.filter(s => s.status === 'paper_complete')
+    expect(done.length).toBe(SAMPLE_STRATEGIES.filter(s => s.status === 'paper_complete').length)
+    for (const s of done) {
+      expect(hasVerifiedPaperRun(s)).toBe(true)
+      expect(s.paper!.tradingDaysCompleted).toBe(MIN_PAPER_DAYS)
+      expect(s.paper!.specHash).toBe(specHash(s.spec))
+      expect(canActivate(s, INSTRUMENTS).ok).toBe(true)
+    }
+  })
+
+  it('are seeded on a first sign-in only', () => {
+    const st = memStorage()
+    expect(loadUserStrategies('a@x.com', NOW, st, feed).strategies).toHaveLength(SAMPLE_STRATEGIES.length)
+    saveStrategies('a@x.com', [], st)
+    expect(loadUserStrategies('a@x.com', NOW, st, feed).strategies).toEqual([])
+  })
+})
+
+describe('Algo-IDs', () => {
+  it('never reuse an existing id', () => {
+    const seq = [0, 0, 0, 0, 0.5, 0.5, 0.5, 0.5]
+    let i = 0
+    const random = () => seq[i++ % seq.length]
+    const first = makeAlgoId(new Set(), random)
+    const second = makeAlgoId(new Set([first]), random)
+    expect(second).not.toBe(first)
+    expect(takenAlgoIds([{ ...draft(), algoId: 'A' }, draft('b')])).toEqual(new Set(['A']))
+  })
+})
+
+describe('?stage= and the start route', () => {
+  const base: Route = { stage: 'login', screen: 'strategies', brokerStep: 'select' }
+  const out = { signedIn: false, brokerLinked: false, brokerPick: null }
+  const inside = { signedIn: true, brokerLinked: true, brokerPick: null }
+
+  it('reads ?stage= only in development', () => {
+    expect(propsFromUrl('?stage=app', true).startStage).toBe('app')
+    expect(propsFromUrl('?stage=app', false).startStage).toBeUndefined()
+  })
+
+  it('never lets a signed-out visitor into the app', () => {
+    expect(startRoute(base, out, null, 'app').stage).toBe('login')
+    expect(startRoute(base, out, null, 'broker').stage).toBe('login')
+    expect(startRoute(base, out, { stage: 'app', screen: 'audit' }).stage).toBe('login')
+    expect(startRoute(base, out, null).stage).toBe('login')
+    expect(startRoute(base, inside, null, 'signup')).toMatchObject({ stage: 'app', screen: 'strategies' })
+    expect(startRoute(base, inside, null)).toMatchObject({ stage: 'app' })
+  })
+})
+
+describe('specHash at activation', () => {
+  it('refuses activation when the spec differs from the tested one in any field', () => {
+    const s = verified()
+    expect(canActivate(s, INSTRUMENTS).ok).toBe(true)
+    expect(canActivate({ ...s, spec: { ...s.spec, riskCeiling: s.spec.riskCeiling + 1 } }, INSTRUMENTS).ok).toBe(false)
+    expect(canActivate({ ...s, spec: defaultSpec('TCS', 4120) }, INSTRUMENTS).ok).toBe(false)
+  })
+})

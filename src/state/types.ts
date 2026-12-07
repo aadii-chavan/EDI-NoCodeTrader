@@ -72,7 +72,11 @@ export type AppState = {
   disconnect: 'idle' | 'asking'
   deleteText: string
   allPaused: boolean
-  /** Persisted strategies (via StrategyRepo) and the one open in the builder. */
+  /** Email whose strategies are loaded and saved (per-user store); null when signed out or in ?empty=1. */
+  owner: string | null
+  /** One-line note when loading had to skip, repair or back up saved data. */
+  loadNote: string
+  /** The signed-in user's strategies and the one open in the builder. */
   strategies: Strategy[]
   selectedId: string | null
   /** Why the last lifecycle action was refused (empty when it succeeded). */

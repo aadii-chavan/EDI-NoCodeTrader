@@ -64,8 +64,8 @@ export type PaperTrade = {
 export type PaperRun = {
   /** 'paper' validates a strategy; 'live' is a running strategy (simulated fills until a broker is wired in). */
   mode: 'paper' | 'live'
-  /** specHash of the exact spec this run is testing. */
-  specHash: number
+  /** specHash (64-bit, hex) of the exact spec this run is testing. */
+  specHash: string
   targetTradingDays: number
   tradingDaysCompleted: number
   status: 'running' | 'complete' | 'stopped'

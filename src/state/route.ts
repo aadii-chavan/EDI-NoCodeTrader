@@ -83,6 +83,17 @@ export function guardRoute(r: Route, a: Access): Route {
   return r
 }
 
+/**
+ * The first page: a URL hash wins, then a (dev-only) `?stage=`, then the
+ * session decides between the app and log in. Always guarded.
+ */
+export function startRoute(base: Route, a: Access, fromHash: Partial<Route> | null, startStage?: Stage): Route {
+  const target: Route = fromHash
+    ? { ...base, ...fromHash }
+    : { ...base, stage: startStage ?? (a.signedIn ? 'app' : 'login') }
+  return guardRoute(target, a)
+}
+
 export function titleFor(r: Route): string {
   const base = 'NoCodeTrader'
   switch (r.stage) {

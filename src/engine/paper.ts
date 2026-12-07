@@ -44,7 +44,7 @@ const TF_MINUTES: Record<Timeframe, number> = { '1m': 1, '5m': 5, '15m': 15, '1h
 const money = (n: number) => '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const signed = (n: number) => (n >= 0 ? '+' : '−') + money(Math.abs(n))
 
-export function createPaperRun(specHashValue: number, now: number, opts: {
+export function createPaperRun(specHashValue: string, now: number, opts: {
   mode?: 'paper' | 'live'; targetTradingDays?: number
 } = {}): PaperRun {
   return {

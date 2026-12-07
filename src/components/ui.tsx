@@ -366,3 +366,37 @@ export function BackLink({
     </HoverBtn>
   )
 }
+
+/** A one-line notice in the builder's amber warning style, with an optional dismiss. */
+export function Banner({ children, onDismiss }: { children: ReactNode; onDismiss?: () => void }) {
+  return (
+    <div
+      role="status"
+      style={{
+        display: 'flex', alignItems: 'center', gap: 12, padding: '15px 20px',
+        borderRadius: 16, background: '#fff6e0', border: '1px solid #edd49a',
+        animation: 'fadein .3s ease',
+      }}
+    >
+      <span
+        style={{
+          width: 9, height: 9, flexShrink: 0, borderRadius: 2, background: '#c08a12',
+          transform: 'rotate(45deg)',
+        }}
+      />
+      <span style={{ flex: 1, font: `600 13px/1.4 ${F.body}`, color: '#6b4e07' }}>{children}</span>
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          style={{
+            border: 'none', background: 'transparent', cursor: 'pointer', padding: 4,
+            font: `700 10px/1 ${F.body}`, letterSpacing: '.12em', textTransform: 'uppercase', color: '#6b4e07',
+          }}
+        >
+          Dismiss
+        </button>
+      )}
+    </div>
+  )
+}

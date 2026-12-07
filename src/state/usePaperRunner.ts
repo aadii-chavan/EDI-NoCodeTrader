@@ -21,10 +21,18 @@ export const RUNNER_MS = 1000
 /** One market-data source for the whole app (deterministic fixture until a broker feed exists). */
 export const FEED = new FixtureFeed(INSTRUMENTS)
 
-export const newAlgoId = () => {
+/** Algo-IDs already held by these strategies. */
+export const takenAlgoIds = (list: Strategy[]) =>
+  new Set(list.map(s => s.algoId).filter((x): x is string => !!x))
+
+/** A new Algo-ID that none of `taken` uses. */
+export function makeAlgoId(taken: ReadonlySet<string>, random: () => number = Math.random): string {
   const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
-  const pick = () => L[Math.floor(Math.random() * L.length)]
-  return `NCT-${1000 + Math.floor(Math.random() * 9000)}-${pick()}${pick()}`
+  const pick = () => L[Math.floor(random() * L.length)]
+  for (;;) {
+    const id = `NCT-${1000 + Math.floor(random() * 9000)}-${pick()}${pick()}`
+    if (!taken.has(id)) return id
+  }
 }
 
 /** Advances every running paper run and live run to `now`. */
@@ -39,7 +47,7 @@ export function advanceRuns(s: AppState, now: number, brokerDown: boolean): AppS
       const next: Strategy = { ...st, paper: run }
       if (run.status !== 'complete') return next
       // The engine finished the run: the only way into paper_complete.
-      return transition(next, { type: 'paper_completed' }, { now, instruments: INSTRUMENTS, newAlgoId }).strategy
+      return transition(next, { type: 'paper_completed' }, { now, instruments: INSTRUMENTS, newAlgoId: () => makeAlgoId(takenAlgoIds(s.strategies)) }).strategy
     }
     if (st.status === 'live' && st.live?.status === 'running') {
       if (s.allPaused) {

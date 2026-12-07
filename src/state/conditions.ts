@@ -489,6 +489,22 @@ export function hashJson(value: unknown): number {
   return (h >>> 0) % 2147483646 + 1
 }
 
+/**
+ * 64-bit FNV-1a of a value's canonical JSON, as 16 hex digits. Used where a
+ * collision would matter (activation compares the tested spec with the
+ * current one), so a 31-bit hash is not enough.
+ */
+export function hash64(value: unknown): string {
+  const s = JSON.stringify(canonical(value))
+  const MASK = 0xffffffffffffffffn
+  let h = 0xcbf29ce484222325n
+  for (let i = 0; i < s.length; i++) {
+    h ^= BigInt(s.charCodeAt(i))
+    h = (h * 0x100000001b3n) & MASK
+  }
+  return h.toString(16).padStart(16, '0')
+}
+
 /* ──────────────────────────── sentences ──────────────────────────── */
 
 /** One run of a plain-language sentence; `pill` marks a user-chosen value. */

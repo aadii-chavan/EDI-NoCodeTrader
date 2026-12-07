@@ -52,6 +52,42 @@ export function canActivate(s: Strategy, instruments: Instrument[]): { ok: boole
   return { ok: true, reason: '' }
 }
 
+/** True when the latest paper run completed and tested exactly the current spec. */
+export function hasVerifiedPaperRun(s: Strategy): boolean {
+  const p = s.paper
+  return !!p && p.mode === 'paper' && p.status === 'complete' && isRunComplete(p) && p.specHash === specHash(s.spec)
+}
+
+/**
+ * Repairs a loaded strategy whose status its runs don't support (hand-edited
+ * or older data): nothing is live, paused or paper-complete without a
+ * completed paper run of its current spec. Returns the same object when the
+ * status is consistent.
+ */
+export function reconcileStatus(s: Strategy): Strategy {
+  const hash = specHash(s.spec)
+  switch (s.status) {
+    case 'live':
+    case 'paused': {
+      const l = s.live
+      const ok = hasVerifiedPaperRun(s) && !!s.algoId && !!l && l.mode === 'live' && l.status === 'running' && l.specHash === hash
+      return ok ? s : { ...s, status: 'draft', live: l ? stopPaperRun(l) : null, algoId: null }
+    }
+    case 'paper_complete':
+      return hasVerifiedPaperRun(s) ? s : { ...s, status: 'draft' }
+    case 'paper_running': {
+      const p = s.paper
+      const ok = !!p && p.mode === 'paper' && p.status === 'running' && p.specHash === hash
+      return ok ? s : { ...s, status: 'draft', paper: null }
+    }
+    case 'draft':
+      // A draft never has a run in progress.
+      if (s.paper?.status === 'running') return { ...s, paper: null }
+      if (s.live?.status === 'running') return { ...s, live: stopPaperRun(s.live) }
+      return s
+  }
+}
+
 export function transition(s: Strategy, action: LifecycleAction, ctx: LifecycleContext): TransitionResult {
   const no = (reason: string): TransitionResult => ({ strategy: s, ok: false, reason })
   const yes = (patch: Partial<Strategy>): TransitionResult =>
