@@ -4,16 +4,33 @@
  * second, a 1-minute candle refresh each minute, market hours only) runs
  * between start() and stop().
  */
+import { isMarketOpen } from '@nct/core'
 import type { Bar, Timeframe } from '@nct/core'
 import type { CandleStore, Instrument } from './dhan/candles'
 import type { DhanClient } from './dhan/client'
 import { DhanFeed } from './dhan/DhanFeed'
+import type { DhanFeedOptions } from './dhan/DhanFeed'
 
 export interface Market {
   /** Price now, or null when the feed has none (closed market or no recent data). */
   quote(symbol: string, now: number): Promise<number | null>
   /** The last `count` completed bars at `now`. */
   bars(symbol: string, timeframe: Timeframe, count: number, now: number): Promise<Bar[]>
+}
+
+/**
+ * The best "last price" for a symbol: the live quote while the market is
+ * open, else the close of the last completed 1-minute bar, else the last
+ * daily close. null when none is known.
+ */
+export async function lastPrice(market: Market, symbol: string, now: number): Promise<number | null> {
+  if (isMarketOpen(now)) {
+    const q = await market.quote(symbol, now)
+    if (q !== null) return q
+  }
+  const m = (await market.bars(symbol, '1m', 1, now))[0]
+  if (m) return m.c
+  return (await market.bars(symbol, '1D', 1, now))[0]?.c ?? null
 }
 
 /** A quote from the live loop younger than this is used as is; an older one is refreshed first. */
@@ -28,6 +45,8 @@ export class DhanMarket implements Market {
     store: Pick<CandleStore, 'minuteDays' | 'daily'>
     instruments: () => Promise<Instrument[]>
     log?: (m: string) => void
+    /** History to load per symbol (default: DhanFeed's). */
+    feed?: Pick<DhanFeedOptions, 'intradayDays' | 'dailyDays'>
   }
 
   constructor(deps: DhanMarket['deps']) {
@@ -36,7 +55,7 @@ export class DhanMarket implements Market {
 
   private async ready(symbol: string, now: number): Promise<DhanFeed> {
     if (!this.feed) {
-      this.feed = new DhanFeed(this.deps.client, this.deps.store, await this.deps.instruments(), { log: this.deps.log })
+      this.feed = new DhanFeed(this.deps.client, this.deps.store, await this.deps.instruments(), { ...this.deps.feed, log: this.deps.log })
       if (this.running) this.feed.start()
     }
     const feed = this.feed
