@@ -29,7 +29,7 @@ real broker API or real authentication yet.
 | Fonts | Google Fonts: **Outfit** (display), **Manrope** (body), **JetBrains Mono** (numbers/IDs) | — |
 | Charts | Hand-built inline **SVG** polylines (no chart library) | — |
 | Routing | Hash URLs mirrored from app state (`src/state/route.ts`); no router dependency | — |
-| Persistence | `localStorage`: demo session (`nct.session`), per-user strategies (`nct.strategies:<email>`, versioned, shape-checked) and the audit ledger (`nct.ledger:<email>`, SHA-256 chained via `crypto.subtle`) | — |
+| Persistence | `localStorage`: demo session (`nct.session`), per-user strategies (`nct.strategies:<email>`, versioned, shape-checked) the audit ledger (`nct.ledger:<email>`, SHA-256 chained via `crypto.subtle`) and when notifications were last read (`nct.notifs.read:<email>`) | — |
 | Runtime deps | Only `react` + `react-dom` | — |
 
 **Scripts**
@@ -371,7 +371,7 @@ events.
 | `881f9b3` | 7 Dec 2026 | Fixes 3: lifecycle controls, offline gap policy, strategy ids in the URL |
 | `0ca81ab` | 7 Dec 2026 | Fixes 4: append-only SHA-256 chained audit ledger |
 | `448340e` | 7 Dec 2026 | Fixes 5: truthful monitor, ledger notifications, no hard-coded broker values |
-| (fixes 6) | 7 Dec 2026 | Fixes 6: dead code removed, shared formatters/constants, tests, docs |
+| `3004fab` | 7 Dec 2026 | Fixes 6: dead code removed, shared formatters/constants, tests, docs |
 
 ---
 

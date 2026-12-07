@@ -19,7 +19,9 @@ import { canActivate, canStartPaper, isLocked, transition } from './lifecycle'
 import type { LifecycleAction } from './lifecycle'
 import { createStrategy, defaultSpec, displayName, renameStrategy, specHash, strategySentence, updateSpec } from './strategy'
 import type { Strategy } from './strategy'
-import { moveUserData, normEmail, removeUserData, saveStrategies } from './strategyStore'
+import {
+  loadNotifReadAt, moveUserData, normEmail, removeUserData, saveNotifReadAt, saveStrategies,
+} from './strategyStore'
 import { loadUserStrategies } from './userData'
 import type { UserLoad } from './userData'
 import { errorsOf, validateSpec, warningsOf } from './strategyValidate'
@@ -230,7 +232,8 @@ const CLOSE_OVERLAYS: Partial<AppState> = {
 export function initialState(propsIn: Partial<AppProps>, session: Session | null, load: UserLoad, owner: string | null, now: number): AppState {
   const s: AppState = {
     ...INITIAL,
-    strategies: load.strategies, loadNote: load.note, owner, now, readAt: now,
+    strategies: load.strategies, loadNote: load.note, owner, now,
+    readAt: owner ? loadNotifReadAt(owner, now) : now,
     signedIn: !!session,
     brokerLinked: !!session && hasBrokerAccess(session),
     connLost: session?.connectionLost ? true : null,
@@ -325,7 +328,10 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     if (empty) return { owner: null, strategies: [], loadNote: '', selectedId: null }
     const load = loadUserStrategies(email, now)
     latest.current = { owner: email, strategies: load.strategies }
-    return { owner: email, strategies: load.strategies, loadNote: load.note, selectedId: null, monitorId: null, readAt: now }
+    return {
+      owner: email, strategies: load.strategies, loadNote: load.note, selectedId: null, monitorId: null,
+      readAt: loadNotifReadAt(email, now),
+    }
   }
 
   /* ── URL sync: each page gets its own history entry ── */
@@ -954,7 +960,11 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     closeOverlays: () => set({ notifOpen: false, menuOpen: false }),
     notifOpen: S.notifOpen, notifs, unreadCount: unread, hasUnread: unread > 0,
     toggleNotif: () => set(s => ({ notifOpen: !s.notifOpen, menuOpen: false })),
-    markRead: () => set(s => ({ readAt: s.now })),
+    /** Saved per user, so read notifications stay read after a reload. */
+    markRead: () => {
+      if (S.owner) setSaveFailed(!saveNotifReadAt(S.owner, S.now))
+      set({ readAt: S.now })
+    },
     noNotifs,
     connLost: connDown,
     /** Reconnecting means connecting a broker again (the broker flow). */

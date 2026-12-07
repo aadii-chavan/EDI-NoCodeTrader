@@ -70,7 +70,7 @@ export type AppState = {
   liEmail: string; liPw: string
   profileName: string; profileEmail: string
   notifOpen: boolean
-  /** Notifications at or before this (simulated) time count as read. */
+  /** Notifications at or before this (simulated) time count as read. Saved per user (nct.notifs.read:<email>). */
   readAt: number
   connLost: boolean | null
   prefs: { exec: boolean; reject: boolean; pause: boolean }

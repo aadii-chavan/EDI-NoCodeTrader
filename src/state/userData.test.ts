@@ -11,7 +11,7 @@ import { createStrategy, defaultSpec, specHash } from './strategy'
 import type { Strategy } from './strategy'
 import { parseStrategy } from './strategyShape'
 import {
-  LEGACY_KEY, STORE_VERSION, backupKey, ledgerKey, loadStrategies, moveUserData, removeUserData,
+  LEGACY_KEY, loadNotifReadAt, notifReadKey, saveNotifReadAt, STORE_VERSION, backupKey, ledgerKey, loadStrategies, moveUserData, removeUserData,
   saveStrategies, strategiesKey,
 } from './strategyStore'
 import { makeAlgoId, takenAlgoIds } from './usePaperRunner'
@@ -212,5 +212,24 @@ describe('specHash at activation', () => {
     expect(canActivate(s, INSTRUMENTS).ok).toBe(true)
     expect(canActivate({ ...s, spec: { ...s.spec, riskCeiling: s.spec.riskCeiling + 1 } }, INSTRUMENTS).ok).toBe(false)
     expect(canActivate({ ...s, spec: defaultSpec('TCS', 4120) }, INSTRUMENTS).ok).toBe(false)
+  })
+})
+
+describe('notification read state', () => {
+  it('is saved per user, falls back when missing or unreadable, and goes with delete and email change', () => {
+    const st = memStorage()
+    expect(loadNotifReadAt('a@x.com', 7, st)).toBe(7)
+    expect(saveNotifReadAt('A@X.com ', 12345, st)).toBe(true)
+    expect(loadNotifReadAt('a@x.com', 7, st)).toBe(12345)
+    expect(loadNotifReadAt('b@x.com', 7, st)).toBe(7)
+    st.setItem(notifReadKey('b@x.com'), 'junk')
+    expect(loadNotifReadAt('b@x.com', 7, st)).toBe(7)
+    moveUserData('a@x.com', 'c@x.com', st)
+    expect(loadNotifReadAt('c@x.com', 7, st)).toBe(12345)
+    expect(loadNotifReadAt('a@x.com', 7, st)).toBe(7)
+    removeUserData('c@x.com', st)
+    expect(loadNotifReadAt('c@x.com', 7, st)).toBe(7)
+    const full = { ...memStorage(), setItem: () => { throw new Error('quota') } }
+    expect(saveNotifReadAt('a@x.com', 1, full)).toBe(false)
   })
 })

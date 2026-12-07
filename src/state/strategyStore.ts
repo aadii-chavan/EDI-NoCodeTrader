@@ -23,9 +23,12 @@ export const strategiesKey = (email: string) => `nct.strategies:${normEmail(emai
 export const backupKey = (email: string) => `nct.strategies.backup:${normEmail(email)}`
 export const ledgerKey = (email: string) => `nct.ledger:${normEmail(email)}`
 export const ledgerBackupKey = (email: string) => `nct.ledger.backup:${normEmail(email)}`
+export const notifReadKey = (email: string) => `nct.notifs.read:${normEmail(email)}`
 
 /** Every key that belongs to one user. */
-export const userKeys = (email: string) => [strategiesKey(email), backupKey(email), ledgerKey(email), ledgerBackupKey(email)]
+export const userKeys = (email: string) => [
+  strategiesKey(email), backupKey(email), ledgerKey(email), ledgerBackupKey(email), notifReadKey(email),
+]
 
 type Stored = { version: number; strategies: unknown[] }
 
@@ -104,6 +107,29 @@ export function saveStrategies(email: string, strategies: Strategy[], storage?: 
     const st = storageOf(storage)
     if (!st) return false
     st.setItem(strategiesKey(email), JSON.stringify({ version: STORE_VERSION, strategies } satisfies Stored))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** When the user last marked notifications read, or `fallback` if never (or unreadable). */
+export function loadNotifReadAt(email: string, fallback: number, storage?: StorageLike): number {
+  try {
+    const raw = storageOf(storage)?.getItem(notifReadKey(email))
+    const n = raw === null || raw === undefined ? NaN : Number(raw)
+    return Number.isFinite(n) && n >= 0 ? n : fallback
+  } catch {
+    return fallback
+  }
+}
+
+/** False when storage refused the write. */
+export function saveNotifReadAt(email: string, at: number, storage?: StorageLike): boolean {
+  try {
+    const st = storageOf(storage)
+    if (!st) return false
+    st.setItem(notifReadKey(email), String(at))
     return true
   } catch {
     return false

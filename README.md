@@ -81,7 +81,8 @@ query string instead (see `src/state/propsFromUrl.ts`):
   paper complete → live ↔ paused lifecycle.
 - `src/state/ledger.ts`, `useLedger.ts`, `notifications.ts` — the audit ledger
   (`nct.ledger:<email>`: append-only, SHA-256 chained, `verifyChain`, CSV
-  export) and the notifications derived from it.
+  export) and the notifications derived from it (read state saved in
+  `nct.notifs.read:<email>`).
 - `src/state/usePaperRunner.ts` — steps running paper and live runs, and applies
   the offline gap policy.
 - `src/engine/` — pure, deterministic engine: indicators, condition evaluator,
