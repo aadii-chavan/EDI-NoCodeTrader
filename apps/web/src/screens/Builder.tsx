@@ -7,8 +7,10 @@ import {
   Sentence, TextField, Toggle,
 } from '../components/ui'
 import type { App, CondField } from '../state/useApp'
+import { RealPrice } from '../components/ServerPanels'
+import type { ServerLink } from '../server/useServer'
 
-export function Builder({ app }: { app: App }) {
+export function Builder({ app, server }: { app: App; server: ServerLink }) {
   // Below this the 320px compliance rail squeezes the form; stack it underneath.
   const narrow = useMediaQuery('(max-width: 1000px)')
   return (
@@ -43,6 +45,7 @@ export function Builder({ app }: { app: App }) {
           </div>
         )}
 
+        <RealPrice server={server} spec={app.spec} />
         <Conditions app={app} />
         <ActionStep app={app} />
         <ExitRules app={app} />

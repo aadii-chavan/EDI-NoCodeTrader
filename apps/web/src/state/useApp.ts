@@ -1243,6 +1243,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       paused: 'Paused. Resume it from the Live Monitor.',
     }[strategyStatus],
     /** Validation of the whole strategy: errors block a paper run, warnings explain behaviour. */
+    /** The strategy as the form currently describes it (what a server run would use). */
+    spec,
     issues: { errors: specErrors, warnings: specWarnings },
     canStartPaper: canStart,
     startPaperReason: canStart ? '' : !condsValid ? 'Fix the highlighted condition fields first.' : startCheck.reason,

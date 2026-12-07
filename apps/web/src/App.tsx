@@ -28,7 +28,7 @@ export default function App(props: Partial<AppProps> = {}) {
       )}
 
       {app.isStrategies && <Strategies app={app} />}
-      {app.isBuilder && <Builder app={app} />}
+      {app.isBuilder && <Builder app={app} server={server} />}
       {app.isMonitor && <Monitor app={app} />}
       {app.isAudit && <Audit app={app} />}
       {app.isSettings && <Settings app={app} />}
