@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Server: Dhan market data (Phase 1) and Node scripts over @nct/core.",
   "scripts": {
-    "start": "tsx src/index.ts",
+    "start": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
     "smoke": "tsx scripts/smoke-engine.ts",
     "check:data": "node --env-file-if-exists=../../.env --import tsx scripts/check-data.ts",
     "paper:real": "node --env-file-if-exists=../../.env --import tsx scripts/paper-real.ts",
@@ -13,7 +13,9 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
-    "@nct/core": "*"
+    "@hono/node-server": "^2.1.11",
+    "@nct/core": "*",
+    "hono": "^4.13.23"
   },
   "devDependencies": {
     "tsx": "^4.20.0"

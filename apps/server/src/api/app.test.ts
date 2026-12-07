@@ -1,0 +1,197 @@
+import { describe, expect, it } from 'vitest'
+import { MARKET_OPEN_MIN, MINUTE_MS, defaultSpec, istTime } from '@nct/core'
+import type { Bar, StrategySpec, Timeframe } from '@nct/core'
+import { makeError } from '../dhan/errors'
+import type { Market } from '../market'
+import type { RealPaperResult } from '../paperRun'
+import { RunService } from '../runs/service'
+import { MemoryRunStore } from '../runs/store'
+import { createApp } from './app'
+import type { AppDeps } from './app'
+import { tokenMatches } from './auth'
+
+const TOKEN = 'test-api-token-0123456789abcdef'
+
+// oxlint-disable-next-line no-explicit-any -- response bodies are checked field by field
+type Json = Record<string, any>
+const json = async (r: Response | Promise<Response>): Promise<Json> => (await (await r).json()) as Json
+/** Mon 14 Sep 2026 IST. */
+const DAY = Date.UTC(2026, 8, 14) - 330 * MINUTE_MS
+const OPEN = istTime(DAY, 11 * 60)
+const CLOSED = istTime(DAY, 20 * 60)
+
+function fakeMarket(): Market & { calls: string[] } {
+  const calls: string[] = []
+  return {
+    calls,
+    async quote(symbol) {
+      calls.push(`quote ${symbol}`)
+      return 4123.5
+    },
+    async bars(symbol: string, tf: Timeframe, count: number, now: number): Promise<Bar[]> {
+      calls.push(`bars ${symbol} ${tf} ${count}`)
+      return [{ t: istTime(now, MARKET_OPEN_MIN), o: 1, h: 2, l: 0.5, c: 1.5, v: 10 }]
+    },
+  }
+}
+
+function setup(over: Partial<AppDeps> = {}, at = OPEN) {
+  const store = new MemoryRunStore()
+  const market = fakeMarket()
+  const executed: StrategySpec[] = []
+  const runs = new RunService({
+    store, now: () => at,
+    execute: async spec => {
+      executed.push(spec)
+      return {
+        run: { status: 'complete', trades: [], events: [] },
+        report: { tradingDays: 3, checks: 3, signals: 0, rejections: 0, trades: 0, winRate: 0, netPnl: 0, avgPerTrade: 0, maxDrawdown: 0, worstTrade: null, smallSample: true, verdict: 'no_signals', message: 'x' },
+        window: { start: 1, end: 2, sessions: 3 },
+        lastClose: { symbol: spec.action.symbol, price: 2900, at: 1 },
+      } as unknown as RealPaperResult
+    },
+  })
+  const app = createApp({ config: { env: 'live', dryRun: true }, apiToken: TOKEN, market, runs, store, now: () => at, ...over })
+  const req = (path: string, init: RequestInit = {}, token: string | null = TOKEN) =>
+    app.request(path, { ...init, headers: { ...(token === null ? {} : { 'x-api-token': token }), 'content-type': 'application/json', ...init.headers } })
+  return { app, req, store, market, runs, executed }
+}
+
+describe('auth', () => {
+  it('lets /health through without a token', async () => {
+    const { req } = setup()
+    const res = await req('/health', {}, null)
+    expect(res.status).toBe(200)
+    expect(await json(res)).toEqual({ ok: true })
+  })
+
+  it('rejects every other route without the right token, including unknown ones', async () => {
+    const { req, market } = setup()
+    for (const token of [null, '', 'wrong', `${TOKEN}x`, TOKEN.slice(0, -1)]) {
+      for (const [path, method] of [['/mode', 'GET'], ['/quote/TCS', 'GET'], ['/bars/TCS?tf=1m', 'GET'], ['/runs', 'POST'], ['/runs/abc', 'GET'], ['/nope', 'GET'], ['/health', 'POST']]) {
+        const res = await req(path, { method, body: method === 'POST' ? '{}' : undefined }, token)
+        expect(res.status, `${method} ${path} with ${JSON.stringify(token)}`).toBe(401)
+      }
+    }
+    expect(market.calls).toEqual([])
+    expect((await req('/mode')).status).toBe(200)
+  })
+
+  it('compares tokens by hash, in constant time, and never accepts an empty token', () => {
+    expect(tokenMatches(TOKEN, TOKEN)).toBe(true)
+    expect(tokenMatches('a', TOKEN)).toBe(false)
+    expect(tokenMatches(undefined, TOKEN)).toBe(false)
+    expect(tokenMatches('', '')).toBe(false)
+  })
+})
+
+describe('GET /mode', () => {
+  it.each([
+    ['sandbox', true, 'SIMULATED'],
+    ['sandbox', false, 'SIMULATED'],
+    ['live', true, 'LIVE DATA'],
+    ['live', false, 'LIVE'],
+  ] as const)('%s with dryRun=%s is %s', async (env, dryRun, label) => {
+    const { req } = setup({ config: { env, dryRun } })
+    expect(await json(req('/mode'))).toEqual({ env, dryRun, label })
+  })
+})
+
+describe('GET /quote/:symbol', () => {
+  it('returns price null without calling Dhan when the market is closed', async () => {
+    const { req, market } = setup({}, CLOSED)
+    expect(await json(req('/quote/TCS'))).toEqual({ symbol: 'TCS', price: null, marketOpen: false })
+    expect(market.calls).toEqual([])
+  })
+
+  it('returns the feed price when open, and accepts the listed spelling in any case', async () => {
+    const { req } = setup()
+    expect(await json(req('/quote/hdfc%20bank'))).toEqual({ symbol: 'HDFC BANK', price: 4123.5, marketOpen: true, at: OPEN })
+  })
+
+  it('404s an unlisted symbol and 503s without Dhan credentials', async () => {
+    expect((await setup().req('/quote/ACME')).status).toBe(404)
+    const res = await setup({ market: null }).req('/quote/TCS')
+    expect(res.status).toBe(503)
+    expect((await json(res)).error).toBe('dhan_not_configured')
+  })
+
+  it('maps a Dhan error to 502 with its kind and no secret', async () => {
+    const market: Market = {
+      quote: async () => { throw makeError('auth', 'Dhan POST /marketfeed/ltp: 807 Access token is expired', { endpoint: 'x', code: '807' }) },
+      bars: async () => [],
+    }
+    const res = await setup({ market }).req('/quote/TCS')
+    expect(res.status).toBe(502)
+    expect(await json(res)).toMatchObject({ error: 'dhan_error', kind: 'auth', code: '807' })
+  })
+})
+
+describe('GET /bars/:symbol', () => {
+  it('maps tf to core timeframes and defaults count', async () => {
+    const { req, market } = setup()
+    const res = await req('/bars/TCS?tf=1d')
+    expect(res.status).toBe(200)
+    expect((await json(res)).bars).toHaveLength(1)
+    await req('/bars/WIPRO?tf=15m&count=30')
+    expect(market.calls).toEqual(['bars TCS 1D 100', 'bars WIPRO 15m 30'])
+  })
+
+  it('rejects a bad timeframe or count', async () => {
+    const { req } = setup()
+    for (const q of ['', '?tf=2m', '?tf=1m&count=0', '?tf=1m&count=2001', '?tf=1m&count=1.5', '?tf=1m&count=x']) {
+      expect((await req(`/bars/TCS${q}`)).status, q).toBe(400)
+    }
+  })
+})
+
+describe('POST /runs validation', () => {
+  const post = (r: ReturnType<typeof setup>, body: unknown) => r.req('/runs', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) })
+
+  it('rejects malformed JSON and non-spec bodies', async () => {
+    const r = setup()
+    expect(await (await post(r, '{nope')).json()).toEqual({ error: 'invalid_json' })
+    for (const body of [{}, [], { ...defaultSpec(), riskCeiling: 0 }, { ...defaultSpec(), join: 'XOR' }]) {
+      const res = await post(r, body)
+      expect(res.status).toBe(400)
+      expect((await json(res)).error).toBe('invalid_spec')
+    }
+    expect(r.executed).toHaveLength(0)
+  })
+
+  it('returns core validation errors with their paths', async () => {
+    const r = setup()
+    const spec = defaultSpec()
+    const bad = { ...spec, action: { ...spec.action, symbol: 'ACME' }, conditions: [] }
+    const res = await post(r, bad)
+    expect(res.status).toBe(400)
+    const body = await json(res)
+    expect(body.error).toBe('invalid_spec')
+    expect(body.issues.map((i: { path: string }) => i.path)).toEqual(expect.arrayContaining(['conditions', 'action.symbol']))
+    expect(body.issues.every((i: { severity: string }) => i.severity === 'error')).toBe(true)
+  })
+
+  it('rejects bodies over 64 KiB', async () => {
+    const res = await post(setup(), JSON.stringify({ pad: 'x'.repeat(70_000) }))
+    expect(res.status).toBe(413)
+  })
+
+  it('normalises symbols, queues a valid spec and reports it at /runs/:id', async () => {
+    const r = setup()
+    const spec = defaultSpec('TCS', 4000)
+    const lower = { ...spec, action: { ...spec.action, symbol: ' tcs ' } }
+    const res = await post(r, lower)
+    expect(res.status).toBe(202)
+    const { id } = await json(res)
+    await r.runs.idle()
+    expect(r.executed[0].action.symbol).toBe('TCS')
+    const got = await json(r.req(`/runs/${id}`))
+    expect(got).toMatchObject({ id, status: 'complete', error: null, summary: { runStatus: 'complete', trades: 0, lastClose: { symbol: 'TCS', price: 2900 } } })
+    expect((await r.req('/runs/00000000-0000-4000-8000-000000000000')).status).toBe(404)
+    expect((await r.req('/runs/..%2F..%2Fetc')).status).toBe(404)
+  })
+
+  it('503s a valid spec without Dhan credentials', async () => {
+    expect((await post(setup({ runs: null }), defaultSpec())).status).toBe(503)
+  })
+})

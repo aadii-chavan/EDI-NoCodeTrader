@@ -1,0 +1,145 @@
+/**
+ * The HTTP API (Hono). No order or broker endpoints: market data, mode and
+ * paper runs only.
+ *
+ *   GET  /health          {ok: true}                                   (no auth)
+ *   GET  /mode            {env, dryRun, label}
+ *   GET  /quote/:symbol   {symbol, price, marketOpen, at}
+ *   GET  /bars/:symbol    ?tf=1m|5m|15m|1h|1d&count=N  -> completed bars
+ *   POST /runs            strategy spec -> {id}  (a paper run on real data)
+ *   GET  /runs/:id        status and result summary
+ *
+ * Every route but /health needs the x-api-token header. Dhan-backed routes
+ * answer 503 when Dhan credentials aren't configured.
+ */
+import { Hono } from 'hono'
+import type { Context } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
+import {
+  INSTRUMENTS, errorsOf, findInstrument, isMarketOpen, normConditionSymbols, normSymbol, specOk, validateSpec,
+} from '@nct/core'
+import type { StrategySpec, Timeframe } from '@nct/core'
+import type { Config } from '../config'
+import { modeLabel } from '../config'
+import { DhanError } from '../dhan/errors'
+import type { Market } from '../market'
+import type { RunService } from '../runs/service'
+import type { RunStore } from '../runs/store'
+import { tokenMatches } from './auth'
+
+export type AppDeps = {
+  config: Pick<Config, 'env' | 'dryRun'>
+  apiToken: string
+  /** null when Dhan credentials are missing. */
+  market: Market | null
+  runs: RunService | null
+  store: RunStore
+  now?: () => number
+  redact?: (s: string) => string
+  log?: (m: string) => void
+  /** Log one line per request: method, path, status, time. Never headers or query strings. */
+  logRequests?: boolean
+}
+
+const TIMEFRAMES: Record<string, Timeframe> = { '1m': '1m', '5m': '5m', '15m': '15m', '1h': '1h', '1d': '1D', '1D': '1D' }
+export const DEFAULT_BARS = 100
+export const MAX_BARS = 2000
+
+export function createApp(deps: AppDeps) {
+  const now = deps.now ?? Date.now
+  const redact = deps.redact ?? (s => s)
+  const log = deps.log ?? (() => undefined)
+  const app = new Hono()
+
+  const fail = (c: Context, status: 400 | 401 | 404 | 413 | 500 | 502 | 503, error: string, extra: Record<string, unknown> = {}) =>
+    c.json({ error, ...extra }, status)
+
+  if (deps.logRequests) {
+    app.use('*', async (c, next) => {
+      const t0 = performance.now()
+      await next()
+      log(`[api] ${c.req.method} ${c.req.path} ${c.res.status} ${Math.round(performance.now() - t0)}ms`)
+    })
+  }
+
+  app.use('*', async (c, next) => {
+    if (c.req.method === 'GET' && c.req.path === '/health') return next()
+    if (!tokenMatches(c.req.header('x-api-token'), deps.apiToken)) return fail(c, 401, 'unauthorized')
+    return next()
+  })
+
+  app.get('/health', c => c.json({ ok: true }))
+
+  app.get('/mode', c => c.json({ env: deps.config.env, dryRun: deps.config.dryRun, label: modeLabel(deps.config) }))
+
+  /** The listed instrument for a path symbol ("TCS", "hdfc%20bank"), or null. */
+  const symbolOf = (raw: string) => findInstrument(normSymbol(raw))?.symbol ?? null
+  const dhanMissing = (c: Context) => fail(c, 503, 'dhan_not_configured', { message: 'Dhan credentials are not set on the server.' })
+
+  app.get('/quote/:symbol', async c => {
+    const symbol = symbolOf(c.req.param('symbol'))
+    if (!symbol) return fail(c, 404, 'unknown_symbol', { message: `Not a listed instrument. Listed: ${INSTRUMENTS.map(i => i.symbol).join(', ')}` })
+    const at = now()
+    if (!isMarketOpen(at)) return c.json({ symbol, price: null, marketOpen: false })
+    if (!deps.market) return dhanMissing(c)
+    const price = await deps.market.quote(symbol, at)
+    return c.json({ symbol, price, marketOpen: true, at })
+  })
+
+  app.get('/bars/:symbol', async c => {
+    const symbol = symbolOf(c.req.param('symbol'))
+    if (!symbol) return fail(c, 404, 'unknown_symbol')
+    const tf = TIMEFRAMES[c.req.query('tf') ?? '']
+    if (!tf) return fail(c, 400, 'invalid_timeframe', { message: 'tf must be one of 1m, 5m, 15m, 1h, 1d.' })
+    const rawCount = c.req.query('count')
+    const count = rawCount === undefined ? DEFAULT_BARS : Number(rawCount)
+    if (!Number.isInteger(count) || count < 1 || count > MAX_BARS) {
+      return fail(c, 400, 'invalid_count', { message: `count must be a whole number from 1 to ${MAX_BARS}.` })
+    }
+    if (!deps.market) return dhanMissing(c)
+    const at = now()
+    const bars = await deps.market.bars(symbol, tf, count, at)
+    return c.json({ symbol, tf: c.req.query('tf'), at, bars })
+  })
+
+  app.post('/runs', bodyLimit({ maxSize: 64 * 1024, onError: c => fail(c, 413, 'body_too_large') }), async c => {
+    let body: unknown
+    try {
+      body = await c.req.json()
+    } catch {
+      return fail(c, 400, 'invalid_json')
+    }
+    if (!specOk(body, true)) return fail(c, 400, 'invalid_spec', { message: 'The body is not a complete strategy spec.' })
+    // The same normalisation the web form applies before validating.
+    const spec: StrategySpec = {
+      ...body,
+      conditions: body.conditions.map(normConditionSymbols),
+      action: { ...body.action, symbol: normSymbol(body.action.symbol) },
+    }
+    const issues = errorsOf(validateSpec(spec, INSTRUMENTS))
+    if (issues.length) return fail(c, 400, 'invalid_spec', { issues })
+    if (!deps.runs) return dhanMissing(c)
+    const id = await deps.runs.submit(spec)
+    return c.json({ id }, 202)
+  })
+
+  app.get('/runs/:id', async c => {
+    const r = await deps.store.get(c.req.param('id'))
+    if (!r) return fail(c, 404, 'not_found')
+    return c.json({
+      id: r.id, status: r.status, createdAt: r.createdAt, startedAt: r.startedAt, finishedAt: r.finishedAt,
+      specHash: r.specHash, error: r.error, summary: r.result,
+    })
+  })
+
+  app.notFound(c => fail(c, 404, 'not_found'))
+
+  app.onError((e, c) => {
+    const message = redact(String(e?.message ?? e))
+    if (e instanceof DhanError) return fail(c, 502, 'dhan_error', { kind: e.kind, code: e.code, message })
+    log(`[api] ${c.req.method} ${c.req.path} failed: ${message}`)
+    return fail(c, 500, 'internal_error')
+  })
+
+  return app
+}
