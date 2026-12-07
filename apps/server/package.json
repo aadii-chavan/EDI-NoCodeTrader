@@ -11,6 +11,7 @@
     "paper:real": "node --env-file-if-exists=../../.env --import tsx scripts/paper-real.ts",
     "order:test": "node --env-file-if-exists=../../.env --import tsx scripts/order-test.ts",
     "live:start": "node --env-file-if-exists=../../.env --import tsx scripts/live-start.ts",
+    "live:runs": "node --import tsx scripts/live-runs.ts",
     "test": "vitest run",
     "typecheck": "tsc -b"
   },
