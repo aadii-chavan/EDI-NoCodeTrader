@@ -41,6 +41,13 @@ describe('DhanBroker (fake fetch, no network)', () => {
     })
   })
 
+  it('refuses a client whose base URL is not its environment\'s', () => {
+    const fake = (env: 'live' | 'sandbox', base: string) => ({ env, orderRequest: async () => ({}), urlFor: (p: string) => base + p })
+    expect(() => new DhanBroker(fake('sandbox', 'https://api.dhan.co/v2'), 'x')).toThrow(/sandbox client must use https:\/\/sandbox.dhan.co\/v2/)
+    expect(() => new DhanBroker(fake('live', 'https://sandbox.dhan.co/v2'), 'x')).toThrow(/live client/)
+    expect(new DhanBroker(fake('sandbox', 'https://sandbox.dhan.co/v2'), 'x').target).toBe('sandbox')
+  })
+
   it('uses the sandbox base URL with the same code', async () => {
     const { broker, calls } = dhan([{ status: 200, body: { orderId: '1', orderStatus: 'TRANSIT' } }], 'sandbox')
     await broker.placeOrder(order)

@@ -7,7 +7,7 @@ import type { OrderRecord } from './store'
 
 const rec = (id: string): OrderRecord => ({
   id, intent: { side: 'BUY', symbol: 'WIPRO', quantity: 1, orderType: 'LIMIT', price: 480, product: 'INTRADAY', validity: 'DAY', correlationId: id },
-  securityId: 3787, outcome: 'dry_run', status: 'DRY_RUN', brokerOrderId: null, reasons: [], lastPrice: 500, wouldSend: null,
+  target: 'sandbox', securityId: 3787, outcome: 'dry_run', status: 'DRY_RUN', brokerOrderId: null, reasons: [], lastPrice: 500, wouldSend: null,
   error: null, createdAt: 1, updatedAt: 1, history: [],
 })
 

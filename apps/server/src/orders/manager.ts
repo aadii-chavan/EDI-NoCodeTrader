@@ -7,8 +7,10 @@
  *   3. Kill switch:  /etc/nct/KILL exists or NCT_KILL=1 -> reject new orders (cancels stay allowed)
  *   4. Guards:       LIMIT only; quantity ≤ 1; value ≤ ₹2,000; 09:15–15:15 IST on trading days;
  *                    limit within 10% of the last price; on the tick grid
- *   5. Real send:    only if DHAN_ENV=live AND DRY_RUN=false AND confirm="PLACE_REAL_ORDER";
- *                    otherwise the exact request it would send is logged (secrets redacted) and nothing is sent
+ *   5. Real send:    only if DRY_RUN=false AND confirm="PLACE_REAL_ORDER", to the DHAN_ENV target:
+ *                    sandbox (sandbox URL and DHAN_SANDBOX_* credentials) or live (api.dhan.co and
+ *                    DHAN_CLIENT_ID / DHAN_ACCESS_TOKEN); otherwise the exact request it would send,
+ *                    and its target, is logged (secrets redacted) and nothing is sent
  *
  * The record is saved as `sending` before a real request goes out, so even a
  * crash mid-request can't lead to a second send of the same correlationId.
@@ -78,6 +80,16 @@ export class OrderManager {
     return next
   }
 
+  private where(target: string, w: WouldSend): string {
+    return `${target.toUpperCase()} (${w.url})`
+  }
+
+  /** A broker must send where DHAN_ENV says (a mock broker is a test double and goes nowhere). */
+  private targetMismatch(target: 'live' | 'sandbox'): string | null {
+    const b = this.o.broker.target
+    return b === 'mock' || b === target ? null : `The broker sends to ${b} but DHAN_ENV is ${target}; nothing sent.`
+  }
+
   private show(w: WouldSend): string {
     return this.redact(JSON.stringify(w))
   }
@@ -104,7 +116,7 @@ export class OrderManager {
     }
     const at = this.now()
     let order: OrderRecord = {
-      id: intent.correlationId, intent, securityId: null, outcome: 'rejected', status: 'REJECTED_BY_GUARD',
+      id: intent.correlationId, intent, target: null, securityId: null, outcome: 'rejected', status: 'REJECTED_BY_GUARD',
       brokerOrderId: null, reasons: [], lastPrice: null, wouldSend: null, error: null,
       createdAt: at, updatedAt: at, history: [],
     }
@@ -133,17 +145,20 @@ export class OrderManager {
     const wouldSend = this.o.broker.describePlace(brokerIntent)
     order = { ...order, wouldSend }
     const gate = realSendAllowed(this.o.config, confirm)
+    order = { ...order, target: gate.target }
     if (!gate.allowed) {
-      this.log(`[orders] DRY RUN ${intent.correlationId} (${gate.reasons.join('; ')}): would send ${this.show(wouldSend)}`)
-      return { kind: 'done', order: await this.save({ ...order, outcome: 'dry_run', status: 'DRY_RUN', reasons: [] }, `dry run: ${gate.reasons.join('; ')}`) }
+      this.log(`[orders] DRY RUN ${intent.correlationId}: target ${this.where(gate.target, wouldSend)}; not sent because ${gate.reasons.join('; ')}. Would send ${this.show(wouldSend)}`)
+      return { kind: 'done', order: await this.save({ ...order, outcome: 'dry_run', status: 'DRY_RUN', reasons: [] }, `dry run (target ${gate.target}): ${gate.reasons.join('; ')}`) }
     }
+    const mismatch = this.targetMismatch(gate.target)
+    if (mismatch) return reject([{ guard: 'target', message: mismatch }])
 
     // Kill switch again, right before the send.
     const lateKill = this.killed()
     if (lateKill) return reject([{ guard: 'kill_switch', message: lateKill }])
 
-    order = await this.save({ ...order, outcome: 'sending', status: 'SENDING' }, 'sending to broker')
-    this.log(`[orders] SENDING ${intent.correlationId} to ${this.o.broker.name}: ${this.show(wouldSend)}`)
+    order = await this.save({ ...order, outcome: 'sending', status: 'SENDING' }, `sending to ${gate.target}`)
+    this.log(`[orders] SENDING ${intent.correlationId} to ${this.where(gate.target, wouldSend)}: ${this.show(wouldSend)}`)
     try {
       const ack = await this.o.broker.placeOrder(brokerIntent)
       this.log(`[orders] ${intent.correlationId}: broker order ${ack.orderId}, status ${ack.status}`)
@@ -198,8 +213,13 @@ export class OrderManager {
     const wouldSend = this.o.broker.describeCancel(order.brokerOrderId)
     const gate = realSendAllowed(this.o.config, confirm)
     if (!gate.allowed) {
-      this.log(`[orders] DRY RUN cancel ${id} (${gate.reasons.join('; ')}): would send ${this.show(wouldSend)}`)
+      this.log(`[orders] DRY RUN cancel ${id}: target ${this.where(gate.target, wouldSend)}; not sent because ${gate.reasons.join('; ')}. Would send ${this.show(wouldSend)}`)
       return { kind: 'dry_run', order, wouldSend, reasons: gate.reasons }
+    }
+    const mismatch = this.targetMismatch(gate.target)
+    if (mismatch) return { kind: 'failed', order, message: mismatch }
+    if (order.target && order.target !== gate.target) {
+      return { kind: 'failed', order, message: `This order was sent to ${order.target}, but DHAN_ENV is now ${gate.target}; cancel it from a ${order.target} server.` }
     }
     try {
       const ack = await this.o.broker.cancelOrder(order.brokerOrderId)

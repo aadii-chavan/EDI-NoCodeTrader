@@ -107,13 +107,15 @@ describe('guards', () => {
     expect(killSwitch({ env: {}, exists: p => p === '/etc/nct/KILL' })).toMatch(/\/etc\/nct\/KILL exists/)
   })
 
-  it('real send needs live, DRY_RUN=false and the confirm phrase, all three', () => {
-    expect(realSendAllowed({ env: 'live', dryRun: false }, 'PLACE_REAL_ORDER')).toEqual({ allowed: true, reasons: [] })
-    expect(realSendAllowed({ env: 'sandbox', dryRun: false }, 'PLACE_REAL_ORDER').allowed).toBe(false)
+  it('a send needs DRY_RUN=false and the confirm phrase, and goes to DHAN_ENV', () => {
+    expect(realSendAllowed({ env: 'live', dryRun: false }, 'PLACE_REAL_ORDER')).toEqual({ allowed: true, target: 'live', reasons: [] })
+    expect(realSendAllowed({ env: 'sandbox', dryRun: false }, 'PLACE_REAL_ORDER')).toEqual({ allowed: true, target: 'sandbox', reasons: [] })
+    expect(realSendAllowed({ env: 'sandbox', dryRun: true }, 'PLACE_REAL_ORDER')).toMatchObject({ allowed: false, target: 'sandbox' })
+    expect(realSendAllowed({ env: 'sandbox', dryRun: false }, null).allowed).toBe(false)
     expect(realSendAllowed({ env: 'live', dryRun: true }, 'PLACE_REAL_ORDER').allowed).toBe(false)
     expect(realSendAllowed({ env: 'live', dryRun: false }, 'place_real_order').allowed).toBe(false)
     expect(realSendAllowed({ env: 'live', dryRun: false }, null).allowed).toBe(false)
-    expect(realSendAllowed({ env: 'sandbox', dryRun: true }, null).reasons).toHaveLength(3)
+    expect(realSendAllowed({ env: 'sandbox', dryRun: true }, null).reasons).toHaveLength(2)
   })
 
   it('validates the request shape', () => {
@@ -139,18 +141,27 @@ describe('OrderManager', () => {
     expect(h.broker.calls[0].arg).toMatchObject({ side: 'BUY', securityId: 3787, quantity: 1, price: 480, orderType: 'LIMIT', product: 'INTRADAY', validity: 'DAY' })
   })
 
+  it('sends to the sandbox only with DHAN_ENV=sandbox, DRY_RUN=false and the confirm phrase', async () => {
+    const h = harness({ env: 'sandbox' })
+    const r = await h.mgr.place({ ...intent(), ...REAL })
+    expect(r.kind === 'done' && r.order).toMatchObject({ outcome: 'sent', target: 'sandbox' })
+    expect(h.broker.calls.map(c => c.op)).toEqual(['place'])
+    expect(h.logs.some(l => l.startsWith('[orders] SENDING') && l.includes('SANDBOX'))).toBe(true)
+  })
+
   it.each([
-    ['sandbox', { env: 'sandbox' as const }, REAL],
-    ['DRY_RUN=true', { dryRun: true }, REAL],
-    ['no confirm', {}, {}],
-    ['wrong confirm', {}, { confirm: 'yes' }],
+    ['sandbox, DRY_RUN=true', { env: 'sandbox' as const, dryRun: true }, REAL],
+    ['sandbox, no confirm', { env: 'sandbox' as const }, {}],
+    ['live, DRY_RUN=true', { dryRun: true }, REAL],
+    ['live, no confirm', {}, {}],
+    ['live, wrong confirm', {}, { confirm: 'yes' }],
   ])('dry run (%s): logs the request it would send, sends nothing', async (_n, opts, extra) => {
     const h = harness(opts)
     const r = await h.mgr.place({ ...intent(), ...extra })
     expect(r.kind === 'done' && r.order.outcome).toBe('dry_run')
     expect(r.kind === 'done' && r.order.wouldSend?.body).toMatchObject({ securityId: 3787, price: 480 })
     expect(h.broker.calls).toEqual([])
-    expect(h.logs.some(l => l.startsWith('[orders] DRY RUN') && l.includes('would send'))).toBe(true)
+    expect(h.logs.some(l => l.startsWith('[orders] DRY RUN') && l.includes('Would send'))).toBe(true)
   })
 
   it.each([
@@ -258,14 +269,14 @@ describe('OrderManager', () => {
     h.broker.fill((r as { order: { brokerOrderId: string } }).order.brokerOrderId, 479.5)
     const got = await h.mgr.get('fill')
     expect(got).toMatchObject({ status: 'TRADED' })
-    expect(got?.history.map(e => e.event)).toEqual(['sending to broker', 'placed: PENDING', 'status: TRADED'])
+    expect(got?.history.map(e => e.event)).toEqual(['sending to live', 'placed: PENDING', 'status: TRADED'])
   })
 })
 
 describe('dry-run output', () => {
   it('contains the full payload but no token or client ID', async () => {
     const { DhanBroker } = await import('./brokers')
-    const broker = new DhanBroker({ orderRequest: async () => { throw new Error('must not be called') }, urlFor: p => `https://api.dhan.co/v2${p}` }, CLIENT_ID)
+    const broker = new DhanBroker({ env: 'live', orderRequest: async () => { throw new Error('must not be called') }, urlFor: p => `https://api.dhan.co/v2${p}` }, CLIENT_ID)
     const logs: string[] = []
     const mgr = new OrderManager({
       broker, store: new MemoryOrderStore(), config: { env: 'live', dryRun: true },
@@ -276,8 +287,9 @@ describe('dry-run output', () => {
     const text = logs.join('\n') + JSON.stringify(r)
     expect(text).not.toContain(CLIENT_ID)
     expect(text).not.toContain(TOKEN)
-    const line = logs.find(l => l.includes('would send'))!
-    const payload = JSON.parse(line.slice(line.indexOf('{')))
+    const line = logs.find(l => l.includes('Would send'))!
+    expect(line).toMatch(/^\[orders\] DRY RUN dry-out: target LIVE \(https:\/\/api\.dhan\.co\/v2\/orders\); not sent because DRY_RUN is not false\./)
+    const payload = JSON.parse(line.slice(line.indexOf('Would send ') + 'Would send '.length))
     expect(payload).toEqual({
       method: 'POST', url: 'https://api.dhan.co/v2/orders',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'access-token': '***', 'client-id': '***' },

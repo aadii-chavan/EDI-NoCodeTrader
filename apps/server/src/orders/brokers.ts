@@ -1,7 +1,7 @@
 /**
  * Brokers. MockBroker is for tests. DhanBroker talks to Dhan's order
- * endpoints, at the base URL chosen by DHAN_ENV (the same code serves the
- * sandbox and live). Neither applies any guard: that is OrderManager's job,
+ * endpoints at the base URL chosen by DHAN_ENV, with that environment's
+ * credentials (the same code serves the sandbox and live). Neither applies any guard: that is OrderManager's job,
  * and OrderManager is the only code that holds a broker.
  *
  * Dhan endpoints (docs.dhanhq.co, checked 7 Dec 2026):
@@ -10,6 +10,8 @@
  *   GET    /orders/{order-id}  api/v2/orders/get-order-by-id
  * All three are sandbox-enabled. Placing and cancelling need a whitelisted static IP.
  */
+import { BASE_URL } from '../config'
+import type { DhanEnv } from '../config'
 import type { DhanClient } from '../dhan/client'
 import { makeError } from '../dhan/errors'
 import type { Broker, BrokerAck, BrokerIntent, BrokerOrder, WouldSend } from './types'
@@ -25,12 +27,23 @@ const REDACTED_HEADERS = { 'Content-Type': 'application/json', Accept: 'applicat
 
 export class DhanBroker implements Broker {
   readonly name = 'dhan'
-  private readonly client: Pick<DhanClient, 'orderRequest' | 'urlFor'>
+  readonly target: DhanEnv
+  private readonly client: Pick<DhanClient, 'orderRequest' | 'urlFor' | 'env'>
   private readonly clientId: string
 
-  constructor(client: Pick<DhanClient, 'orderRequest' | 'urlFor'>, clientId: string) {
+  /**
+   * `client` and `clientId` must come from the same environment (config.ts
+   * picks both from DHAN_ENV). As a check, the client's base URL must be that
+   * environment's documented one, so a sandbox broker can't post to live or
+   * the reverse.
+   */
+  constructor(client: Pick<DhanClient, 'orderRequest' | 'urlFor' | 'env'>, clientId: string) {
+    if (client.urlFor('') !== BASE_URL[client.env]) {
+      throw new Error(`DhanBroker: a ${client.env} client must use ${BASE_URL[client.env]}.`)
+    }
     this.client = client
     this.clientId = clientId
+    this.target = client.env
   }
 
   /** The Place Order body, field for field as documented. */
@@ -91,6 +104,7 @@ function ack(raw: unknown, endpoint: string): BrokerAck {
 /** An in-memory broker for tests: records every call, never touches the network. */
 export class MockBroker implements Broker {
   readonly name = 'mock'
+  readonly target = 'mock' as const
   readonly calls: { op: 'place' | 'cancel' | 'get'; arg: unknown }[] = []
   private readonly orders = new Map<string, BrokerOrder>()
   private seq = 0

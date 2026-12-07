@@ -90,11 +90,19 @@ export function checkGuards(intent: OrderIntent, ctx: { now: number; lastPrice: 
   return out
 }
 
-/** Whether a real request may go to the broker, and if not, why not (all reasons). */
-export function realSendAllowed(config: { env: DhanEnv; dryRun: boolean }, confirm: string | null | undefined): { allowed: boolean; reasons: string[] } {
+/**
+ * Whether a real request may go to the broker, where, and if not, why not (all reasons).
+ *   sandbox send: DHAN_ENV=sandbox AND DRY_RUN=false AND confirm="PLACE_REAL_ORDER"
+ *   live send:    DHAN_ENV=live    AND DRY_RUN=false AND confirm="PLACE_REAL_ORDER"
+ * The target is always DHAN_ENV, so it always comes with that environment's
+ * base URL and credentials (config.ts reads only the active environment's
+ * credential variables). Fail-safe config turns any missing or odd DHAN_ENV /
+ * DRY_RUN into sandbox with DRY_RUN=true, which never sends.
+ */
+export function realSendAllowed(config: { env: DhanEnv; dryRun: boolean }, confirm: string | null | undefined): { allowed: boolean; target: DhanEnv; reasons: string[] } {
   const reasons: string[] = []
-  if (config.env !== 'live') reasons.push('DHAN_ENV is not live')
-  if (config.dryRun) reasons.push('DRY_RUN is not false')
+  if (config.env !== 'live' && config.env !== 'sandbox') reasons.push('DHAN_ENV is neither live nor sandbox')
+  if (config.dryRun !== false) reasons.push('DRY_RUN is not false')
   if (confirm !== CONFIRM_PHRASE) reasons.push(`the request did not carry confirm="${CONFIRM_PHRASE}"`)
-  return { allowed: reasons.length === 0, reasons }
+  return { allowed: reasons.length === 0, target: config.env, reasons }
 }
