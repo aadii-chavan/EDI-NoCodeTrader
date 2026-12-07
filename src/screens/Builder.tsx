@@ -1,5 +1,5 @@
 import { C, F, NEG, shadowSm } from '../lib/theme'
-import { signedRupees } from '../lib/format'
+import { signedRupees } from '../lib/uiFormat'
 import { HoverBtn, HoverDiv } from '../components/Hoverable'
 import { useMediaQuery } from '../lib/useMediaQuery'
 import {

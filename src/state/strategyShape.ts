@@ -13,7 +13,7 @@ import { COMPARATORS, TIMEFRAMES, isIndicatorId } from './conditions'
 import type { Operand, StrategyCondition } from './conditions'
 import type { Strategy, StrategySpec, StrategyStatus } from './strategy'
 import type { PaperEvent, PaperPosition, PaperRun, PaperTrade } from '../engine/types'
-import { normConditionSymbols, normSymbol } from './strategyForm'
+import { normConditionSymbols, normSymbol } from './symbols'
 
 type Obj = Record<string, unknown>
 

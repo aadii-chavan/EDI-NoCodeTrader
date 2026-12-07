@@ -1,5 +1,8 @@
-import type { CompareCondition, Join, Rule, SentencePart, StrategyCondition } from './conditions'
+import type { CondDraft } from './condEdit'
+import type { Join, SentencePart } from './conditions'
 import type { Strategy } from './strategy'
+
+export type { CondDraft }
 
 export type Stage = 'app' | 'signup' | 'login' | 'broker'
 export type Screen = 'strategies' | 'builder' | 'monitor' | 'audit' | 'settings'
@@ -7,24 +10,6 @@ export type BrokerStep = 'select' | 'oauth' | 'done'
 /** The builder's sizing choice (the form field). */
 export type SizingMode = 'auto' | 'fixed'
 export type Density = 'list' | 'grid'
-
-/**
- * One condition card in the builder. `cond` is the engine-ready JSON; the rest
- * is editor state that never leaves the browser.
- */
-export type CondDraft = {
-  cond: StrategyCondition
-  /**
-   * Raw text of numeric inputs being edited, keyed by field path ('left.period',
-   * 'right.value', 'lookback', ...). Lets a field be blank or half-typed without
-   * putting a non-number into `cond`.
-   */
-  text: Record<string, string>
-  /** Last rule used per left indicator, restored when the user switches back to it. */
-  saved: Record<string, Rule>
-  /** Last "Compare two stocks" setup, restored when switching back to it. */
-  savedCompare?: CompareCondition
-}
 
 export type AppProps = {
   /**

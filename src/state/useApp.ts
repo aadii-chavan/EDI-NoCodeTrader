@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { INSTRUMENTS } from '../data/instruments'
-import { inr, istClock, istDate, priceOf, rupees, numIN } from '../lib/format'
+import { inr, priceOf, rupees, numIN } from '../lib/format'
+import { istClock, istDate } from '../lib/uiFormat'
 import { clearSession, hasBrokerAccess, loadSession, nameFromEmail, saveSession } from '../lib/session'
 import type { Session } from '../lib/session'
 import { isMarketOpen, istDayStart, nextMarketOpen } from '../engine/market'

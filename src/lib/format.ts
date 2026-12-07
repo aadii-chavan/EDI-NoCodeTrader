@@ -1,5 +1,4 @@
 import { findInstrument } from '../data/instruments'
-import { IST_TIME_ZONE, istParts } from '../engine/market'
 
 /** Deterministic PRNG (Lehmer) so sample charts stay stable across renders. */
 export function rng(seed: number): () => number {
@@ -42,9 +41,6 @@ export function numIN(n: number, minFrac = 0, maxFrac = 2): string {
 /** ₹ with paise: 1234.5 -> "₹1,234.50". */
 export const rupees = (n: number) => '₹' + numIN(n, 2, 2)
 
-/** Signed ₹ with up to 2 decimals: -1234.5 -> "−₹1,234.5". */
-export const signedRupees = (n: number) => (n < 0 ? '−' : '') + '₹' + numIN(Math.abs(n), 0, 2)
-
 /**
  * A condition value: prices get ₹ (with paise unless `asTyped`), anything
  * else up to 2 decimals. Sentences pass asTyped so ₹2,850 reads as entered.
@@ -54,15 +50,6 @@ export function fmtValue(n: number, kind: 'price' | string | null, asTyped = fal
   const s = numIN(n, kind === 'price' && !asTyped ? 2 : 0, 2)
   return kind === 'price' ? '₹' + s : s
 }
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-/** IST calendar date with the year: "14 Sep 2026" (built by hand: ICU spells months differently across runtimes). */
-export function istDate(t: number): string {
-  const [y, m, d] = istParts(t).dateKey.split('-')
-  return `${d} ${MONTHS[Number(m) - 1]} ${y}`
-}
-/** IST wall-clock time: "09:15:00". */
-export const istClock = (t: number) => new Date(t).toLocaleTimeString('en-IN', { hour12: false, timeZone: IST_TIME_ZONE })
 
 /** Indian-grouped whole rupees: 1234567 -> ₹12,34,567 */
 export function inr(n: number): string {

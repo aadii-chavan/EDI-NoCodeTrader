@@ -3,7 +3,8 @@
  * stores a StrategySpec. These two pure functions convert between them.
  */
 import { draftOf } from './condEdit'
-import type { Join, StrategyCondition } from './conditions'
+import { normConditionSymbols, normSymbol } from './symbols'
+import type { Join } from './conditions'
 import type { StrategySpec } from './strategy'
 import type { CondDraft, SizingMode } from './types'
 
@@ -35,16 +36,6 @@ export type StrategyForm = {
 const num = (text: string) => {
   const n = Number(text.trim())
   return text.trim() !== '' && Number.isFinite(n) ? n : 0
-}
-
-/** The one spelling of a symbol that validation, the feed and the engine all use. */
-export const normSymbol = (s: string) => s.trim().toUpperCase()
-
-/** A condition with its symbols normalised. */
-export function normConditionSymbols(c: StrategyCondition): StrategyCondition {
-  return c.kind === 'compare'
-    ? { ...c, symbol: normSymbol(c.symbol), symbol2: normSymbol(c.symbol2) }
-    : { ...c, symbol: normSymbol(c.symbol) }
 }
 
 /**

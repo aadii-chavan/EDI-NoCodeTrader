@@ -4,8 +4,9 @@ import { FixtureFeed } from '../engine/feed'
 import { MAX_RUN_EVENTS, capEvents, createPaperRun } from '../engine/paper'
 import type { PaperEvent, PaperRun } from '../engine/types'
 import {
-  CSV_COLUMNS, EMPTY_LEDGER, GENESIS, UNCHAINED, appendToLedger, collectDrafts, ledgerCsv, loadLedger, saveLedger, verifyChain,
+  CSV_COLUMNS, EMPTY_LEDGER, GENESIS, UNCHAINED, appendToLedger, collectDrafts, ledgerCsv, verifyChain,
 } from './ledger'
+import { loadLedger, saveLedger } from './ledgerStore'
 import type { LedgerState } from './ledger'
 import { transition } from './lifecycle'
 import { createStrategy } from './strategy'

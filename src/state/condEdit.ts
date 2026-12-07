@@ -8,9 +8,26 @@ import {
   normalizeExtras, parseNum, validateCondition, valueKindOf,
 } from './conditions'
 import type {
-  Comparator, CompareCondition, IndicatorId, Operand, StrategyCondition, Timeframe,
+  Comparator, CompareCondition, IndicatorId, Operand, Rule, StrategyCondition, Timeframe,
 } from './conditions'
-import type { CondDraft } from './types'
+
+/**
+ * One condition card in the builder. `cond` is the engine-ready JSON; the rest
+ * is editor state that never leaves the browser.
+ */
+export type CondDraft = {
+  cond: StrategyCondition
+  /**
+   * Raw text of numeric inputs being edited, keyed by field path ('left.period',
+   * 'right.value', 'lookback', ...). Lets a field be blank or half-typed without
+   * putting a non-number into `cond`.
+   */
+  text: Record<string, string>
+  /** Last rule used per left indicator, restored when the user switches back to it. */
+  saved: Record<string, Rule>
+  /** Last "Compare two stocks" setup, restored when switching back to it. */
+  savedCompare?: CompareCondition
+}
 
 export function draftOf(cond: StrategyCondition): CondDraft {
   return { cond, text: {}, saved: {} }

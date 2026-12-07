@@ -6,7 +6,8 @@
  * changes and written to storage after every append.
  */
 import { useEffect, useRef, useState } from 'react'
-import { EMPTY_LEDGER, appendToLedger, collectDrafts, loadLedger, saveLedger, subtleOf, verifyChain } from './ledger'
+import { EMPTY_LEDGER, appendToLedger, collectDrafts, subtleOf, verifyChain } from './ledger'
+import { loadLedger, saveLedger } from './ledgerStore'
 import type { ChainStatus, LedgerState } from './ledger'
 import type { Strategy } from './strategy'
 
