@@ -22,3 +22,13 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+.claude/settings.json
+.cursorignore
+.cursorrules
