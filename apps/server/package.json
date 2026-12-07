@@ -3,12 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Server: Dhan market data (Phase 1) and Node scripts over @nct/core.",
+  "description": "Server: Dhan market data, HTTP API, paper runs and a guarded order path.",
   "scripts": {
     "start": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
     "smoke": "tsx scripts/smoke-engine.ts",
     "check:data": "node --env-file-if-exists=../../.env --import tsx scripts/check-data.ts",
     "paper:real": "node --env-file-if-exists=../../.env --import tsx scripts/paper-real.ts",
+    "order:test": "node --env-file-if-exists=../../.env --import tsx scripts/order-test.ts",
     "test": "vitest run",
     "typecheck": "tsc -b"
   },
