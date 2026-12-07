@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { C, F, NEG, shadowSm } from '../lib/theme'
 import { HoverBtn, HoverDiv } from '../components/Hoverable'
 import { useMediaQuery } from '../lib/useMediaQuery'
@@ -756,6 +757,12 @@ function ExitRules({ app }: { app: App }) {
 }
 
 function RiskCeiling({ app }: { app: App }) {
+  // While typing, the box shows exactly what was typed (so the caret stays put);
+  // it is re-formatted with grouping commas only when the box loses focus.
+  // Re-formatting on every keystroke moved the caret to the end, so digits typed
+  // mid-number were appended instead: that is how ₹25,00,90,99,999 happened.
+  const [draft, setDraft] = useState<string | null>(null)
+  const [note, setNote] = useState('')
   return (
     <section
       style={{
@@ -804,8 +811,18 @@ function RiskCeiling({ app }: { app: App }) {
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
             <span style={{ font: `600 46px/1 ${F.display}`, color: 'rgba(253,252,249,.45)' }}>₹</span>
             <input
-              value={app.riskText}
-              onChange={e => app.onRisk(e.target.value)}
+              value={draft ?? app.riskText}
+              onChange={e => {
+                const r = app.onRisk(e.target.value)
+                if (r.ok) {
+                  setDraft(e.target.value)
+                  setNote('')
+                } else setNote(r.message)
+              }}
+              onBlur={() => {
+                setDraft(null)
+                setNote('')
+              }}
               disabled={app.locked}
               aria-label="Maximum risk per trade in rupees"
               inputMode="numeric"
@@ -822,6 +839,9 @@ function RiskCeiling({ app }: { app: App }) {
               color: 'rgba(253,252,249,.62)', maxWidth: 420,
             }}
           >
+            {note && (
+              <span role="alert" style={{ display: 'block', marginBottom: 8, color: '#f4b8a8', fontWeight: 700 }}>{note}</span>
+            )}
             Planned maximum loss per trade. A price gap past your stop can exceed it. Each signal is
             sized so the loss at your stop, with slippage and costs, stays within this number; if no
             quantity fits, the signal is rejected and logged — not resized silently, not queued for later.

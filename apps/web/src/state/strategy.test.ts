@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   INSTRUMENTS, SAMPLE_STRATEGIES, createStrategy, defaultSpec, displayName, duplicateStrategy,
   removeStrategy, renameStrategy, specHash, strategySentence, updateSpec, validateSpec, draftOf,
-  setSymbol, parseStrategy, numIN, rupees,
+  setSymbol, parseStrategy, numIN, rupees, DEFAULT_PAPER_CAPITAL,
 } from '@nct/core'
 import type { Strategy, StrategySpec } from '@nct/core'
-import { formFromSpec, parseRupees, specFromForm } from './strategyForm'
+import { formFromSpec, parseRupees, riskInput, specFromForm } from './strategyForm'
 
 const T0 = 1_000
 const draft = (over: Partial<Strategy> = {}): Strategy => ({ ...createStrategy({ id: 's1', now: T0 }), ...over })
@@ -183,6 +183,34 @@ describe('symbols, windows and the risk input (phase 2)', () => {
     expect(parseRupees('')).toBe(0)
     expect(parseRupees('-5')).toBe(0)
     expect(paths(spec({ riskCeiling: 2500.5 }))).toContain('riskCeiling')
+  })
+
+  it('refuses absurd risk values as they are typed', () => {
+    const cap = DEFAULT_PAPER_CAPITAL // ₹5,00,000
+    expect(riskInput('20,000', cap)).toEqual({ ok: true, risk: 20000 })
+    expect(riskInput('₹ 2,500.6', cap)).toEqual({ ok: true, risk: 2501 })
+    expect(riskInput('', cap)).toEqual({ ok: true, risk: 0 })
+    expect(riskInput('5,00,000', cap)).toEqual({ ok: true, risk: cap })
+    expect(riskInput('5,00,001', cap)).toMatchObject({ ok: false, message: expect.stringMatching(/more than the ₹5,00,000 paper capital/) })
+    expect(riskInput('25,00,90,99,999', cap)).toMatchObject({ ok: false })
+    for (const bad of ['abc', '-5', '1e9', '2..5', '12a']) expect(riskInput(bad, cap)).toMatchObject({ ok: false })
+  })
+
+  it('a runaway risk value can no longer be typed in (the ₹25,00,90,99,999 bug)', () => {
+    // The old input re-formatted every keystroke, so the caret jumped to the end and
+    // further digits were appended. Replaying that: the value now stops at the cap.
+    let risk = 25000
+    let shown = numIN(risk, 0, 0)
+    shown = shown.slice(0, 5) + '9' + shown.slice(5) // one digit typed mid-number
+    for (const key of ['', '0', '9', '9', '9', '9', '9']) {
+      const r = riskInput(shown + key, DEFAULT_PAPER_CAPITAL)
+      if (r.ok) risk = r.risk
+      shown = numIN(risk, 0, 0)
+    }
+    expect(risk).toBeLessThanOrEqual(DEFAULT_PAPER_CAPITAL)
+    expect(shown).not.toBe('25,00,90,99,999')
+    // Core validation still rejects anything above the paper capital that reaches a spec.
+    expect(paths(spec({ riskCeiling: 25009099999 }))).toContain('riskCeiling')
   })
 
   it('formats numbers en-IN without depending on the environment', () => {

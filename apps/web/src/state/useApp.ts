@@ -20,7 +20,8 @@ import {
 } from './strategyStore'
 import { loadUserStrategies } from './userData'
 import type { UserLoad } from './userData'
-import { FORM_DAYS, formFromSpec, parseRupees, specFromForm } from './strategyForm'
+import { FORM_DAYS, formFromSpec, riskInput, specFromForm } from './strategyForm'
+import type { RiskInput } from './strategyForm'
 import { readPaperSpeed } from './paperClock'
 import { FEED, lifecycleCtx, usePaperRunner } from './usePaperRunner'
 import { useLedger } from './useLedger'
@@ -1206,7 +1207,12 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       },
     ],
     riskText: numIN(S.risk, 0, 0),
-    onRisk: (v: string) => touch({ risk: parseRupees(v) }),
+    /** Applies typed risk text if it is acceptable; otherwise leaves the risk unchanged and says why. */
+    onRisk: (v: string): RiskInput => {
+      const r = riskInput(v, spec.paperCapital)
+      if (r.ok) touch({ risk: r.risk })
+      return r
+    },
     riskPresets: [1000, 2500, 5000, 10000, 25000].map(v => ({
       label: inr(v),
       on: S.risk === v,

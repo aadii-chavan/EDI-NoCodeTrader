@@ -2,7 +2,7 @@
  * The builder edits a form (text inputs may be half-typed); the strategy
  * stores a StrategySpec. These two pure functions convert between them.
  */
-import { draftOf, normConditionSymbols, normSymbol } from '@nct/core'
+import { draftOf, normConditionSymbols, normSymbol, numIN } from '@nct/core'
 import type { Join, StrategySpec } from '@nct/core'
 import type { CondDraft, SizingMode } from './types'
 
@@ -47,6 +47,26 @@ export function parseRupees(text: string): number {
   if (cleaned === '') return 0
   const n = Number(cleaned)
   return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0
+}
+
+export type RiskInput = { ok: true; risk: number } | { ok: false; message: string }
+
+/**
+ * Checks what was typed in the risk box before it becomes the risk ceiling.
+ * Refuses anything that isn't whole rupees and anything above the paper
+ * capital (no planned loss per trade can be larger than the account), so a
+ * runaway value like ₹25,00,90,99,999 is never stored. Empty is allowed while
+ * typing (it becomes 0, which validation flags).
+ */
+export function riskInput(text: string, paperCapital: number): RiskInput {
+  const cleaned = String(text).replace(/[₹,\s]/g, '')
+  if (cleaned === '') return { ok: true, risk: 0 }
+  if (!/^\d+(\.\d*)?$/.test(cleaned)) return { ok: false, message: 'Enter the risk in whole rupees, e.g. 2,500.' }
+  const risk = parseRupees(cleaned)
+  if (risk > paperCapital) {
+    return { ok: false, message: `The risk per trade can't be more than the ₹${numIN(paperCapital, 0, 0)} paper capital.` }
+  }
+  return { ok: true, risk }
 }
 
 export function formFromSpec(spec: StrategySpec): StrategyForm {
