@@ -1,6 +1,8 @@
 /**
- * A small typed client for the DhanHQ v2 market-data endpoints this phase
- * uses. Market data only: there are no order endpoints here.
+ * A small typed client for the DhanHQ v2 endpoints NoCodeTrader uses.
+ * Market data has typed methods here. Order endpoints go only through
+ * orderRequest(), whose only caller is DhanBroker; OrderManager is the only
+ * code that holds a broker.
  *
  *   POST /marketfeed/ltp     docs.dhanhq.co/api/v2/market-quote/get-ltp
  *   POST /charts/intraday    docs.dhanhq.co/api/v2/historical-data/get-intraday-historical
@@ -15,8 +17,10 @@
 import type { Credentials, DhanEnv } from '../config'
 import { redact } from '../config'
 import { DhanError, errorForResponse, makeError } from './errors'
+import type { DhanErrorKind } from './errors'
 import {
-  DATA_DAILY_LIMIT, DATA_MIN_INTERVAL_MS, QUOTE_MIN_INTERVAL_MS, RateQueue, realSleep,
+  DATA_DAILY_LIMIT, DATA_MIN_INTERVAL_MS, ORDER_DAILY_LIMIT, ORDER_MIN_INTERVAL_MS, QUOTE_MIN_INTERVAL_MS, RateQueue,
+  realSleep,
 } from './rateQueue'
 import type { Sleep } from './rateQueue'
 
@@ -77,6 +81,7 @@ export class DhanClient {
   private readonly onWarn: (msg: string) => void
   readonly dataQueue: RateQueue
   readonly quoteQueue: RateQueue
+  readonly orderQueue: RateQueue
 
   constructor(o: ClientOptions) {
     this.env = o.env
@@ -91,6 +96,7 @@ export class DhanClient {
     const q = { now: o.now, sleep: this.sleep, onWarn: (m: string) => this.warn(m) }
     this.dataQueue = new RateQueue('Data APIs', DATA_MIN_INTERVAL_MS, { ...q, dailyLimit: DATA_DAILY_LIMIT })
     this.quoteQueue = new RateQueue('Market Quote', QUOTE_MIN_INTERVAL_MS, q)
+    this.orderQueue = new RateQueue('Order APIs', ORDER_MIN_INTERVAL_MS, { ...q, dailyLimit: ORDER_DAILY_LIMIT })
   }
 
   /**
@@ -127,6 +133,20 @@ export class DhanClient {
     return this.request(this.dataQueue, '/charts/historical', { ...req, expiryCode: 0, oi: 'false' }) as Promise<ColumnarCandles>
   }
 
+  /**
+   * An order endpoint call, on the Order APIs rate queue. `retryKinds` lists
+   * the error kinds worth retrying; pass [] for anything that could place an
+   * order twice (a timed-out POST /orders may still have been accepted).
+   */
+  orderRequest(method: 'GET' | 'POST' | 'DELETE', path: string, payload: unknown, retryKinds: readonly DhanErrorKind[]): Promise<unknown> {
+    return this.request(this.orderQueue, path, payload, { method, retryKinds })
+  }
+
+  /** Full URL of a path, for logging what would be sent. */
+  urlFor(path: string): string {
+    return this.baseUrl + path
+  }
+
   private warn(msg: string) {
     this.onWarn(this.redact(msg))
   }
@@ -135,15 +155,20 @@ export class DhanClient {
     return redact(text, [this.creds.accessToken, this.creds.clientId])
   }
 
-  private async request(queue: RateQueue, path: string, payload: unknown): Promise<unknown> {
-    const endpoint = `POST ${path}`
+  private async request(
+    queue: RateQueue, path: string, payload: unknown,
+    opts: { method?: 'GET' | 'POST' | 'DELETE'; retryKinds?: readonly DhanErrorKind[] } = {},
+  ): Promise<unknown> {
+    const method = opts.method ?? 'POST'
+    const endpoint = `${method} ${path}`
     let attempt = 0
     for (;;) {
       try {
-        return await queue.run(() => this.once(path, endpoint, payload))
+        return await queue.run(() => this.once(method, path, endpoint, payload))
       } catch (e) {
         const err = this.toDhanError(e, endpoint)
-        if (!err.retryable || attempt >= this.retries) throw err
+        const retry = opts.retryKinds ? opts.retryKinds.includes(err.kind) : err.retryable
+        if (!retry || attempt >= this.retries) throw err
         // RL001 says "retry after 1 second": never back off less than that on a rate limit.
         const base = this.backoffMs * 2 ** attempt
         const wait = Math.min(MAX_BACKOFF_MS, err.kind === 'rate_limit' ? Math.max(1000, base) : base)
@@ -154,16 +179,16 @@ export class DhanClient {
     }
   }
 
-  private async once(path: string, endpoint: string, payload: unknown): Promise<unknown> {
+  private async once(method: string, path: string, endpoint: string, payload: unknown): Promise<unknown> {
     const res = await this.doFetch(this.baseUrl + path, {
-      method: 'POST',
+      method,
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
         'access-token': this.creds.accessToken,
         'client-id': this.creds.clientId,
       },
-      body: JSON.stringify(payload),
+      body: payload === undefined ? undefined : JSON.stringify(payload),
       signal: AbortSignal.timeout(this.timeoutMs),
     })
     const text = await res.text()

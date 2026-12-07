@@ -3,6 +3,7 @@
  * apart. One queue per Dhan rate-limit category (docs.dhanhq.co Rate Limits):
  *   Data APIs (historical charts): 5 req/sec, 100,000 per day
  *   Market Quote (LTP/OHLC/Quote):  1 req/sec, up to 1,000 instruments per request
+ *   Order APIs:                     10 req/sec, 7,000 per day
  * Requests run one at a time, so a slow response also delays the next start.
  */
 export type Sleep = (ms: number) => Promise<void>
@@ -63,3 +64,5 @@ export class RateQueue {
 export const DATA_MIN_INTERVAL_MS = 220 // 5 req/sec
 export const QUOTE_MIN_INTERVAL_MS = 1050 // 1 req/sec
 export const DATA_DAILY_LIMIT = 100_000
+export const ORDER_MIN_INTERVAL_MS = 110 // 10 req/sec
+export const ORDER_DAILY_LIMIT = 7_000
