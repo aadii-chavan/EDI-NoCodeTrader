@@ -615,7 +615,7 @@ function ActionStep({ app }: { app: App }) {
           <Label>Stock symbol · auto-filled from condition</Label>
           <TextField
             value={S.actionSymbol}
-            onChange={v => app.touch({ actionSymbol: v })}
+            onChange={v => app.touch({ actionSymbol: v.toUpperCase() })}
             disabled={app.locked}
           />
         </div>
@@ -640,10 +640,10 @@ function ActionStep({ app }: { app: App }) {
               }}
             />
             <div style={{ font: `500 13px/1.6 ${F.body}`, color: C.soft, maxWidth: 560 }}>
-              Quantity is computed at signal time: as many shares as your risk ceiling allows (at
-              your stop-loss distance, or at full value with no stop), reduced when volatility (ATR)
-              is above its recent average. It is never increased, and a trade that can't fit is
-              rejected rather than resized.
+              Quantity is computed at signal time: as many shares as your risk ceiling allows (the
+              loss at your stop-loss plus entry and exit slippage and round-trip costs, or the full
+              trade value with no stop), reduced when volatility (ATR) is above its recent average.
+              It is never increased, and a trade that can't fit is rejected rather than resized.
             </div>
           </div>
         )}
@@ -782,7 +782,7 @@ function RiskCeiling({ app }: { app: App }) {
                 color: 'rgba(253,252,249,.6)',
               }}
             >
-              Hard ceiling · cannot be bypassed
+              Planned maximum loss per trade
             </span>
           </div>
           <div
@@ -814,8 +814,9 @@ function RiskCeiling({ app }: { app: App }) {
               color: 'rgba(253,252,249,.62)', maxWidth: 420,
             }}
           >
-            Every order is pre-checked against this number. If a computed position would exceed it,
-            the signal is rejected and logged — not resized silently, not queued for later.
+            Planned maximum loss per trade. A price gap past your stop can exceed it. Each signal is
+            sized so the loss at your stop, with slippage and costs, stays within this number; if no
+            quantity fits, the signal is rejected and logged — not resized silently, not queued for later.
           </div>
         </div>
 

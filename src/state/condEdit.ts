@@ -220,10 +220,15 @@ export function pickTimeframe(d: CondDraft, timeframe: Timeframe): CondDraft {
   return withCond(d, { ...d.cond, timeframe })
 }
 
+/**
+ * Symbols are upper-cased as they are typed (inner spaces kept: "ICICI BANK");
+ * specFromForm trims them, so the spec always holds the exact listed symbol.
+ */
 export function setSymbol(d: CondDraft, which: 1 | 2, v: string): CondDraft {
   const c = d.cond
-  if (which === 2) return c.kind === 'compare' ? { ...d, cond: { ...c, symbol2: v } } : d
-  return { ...d, cond: { ...c, symbol: v } }
+  const sym = v.toUpperCase()
+  if (which === 2) return c.kind === 'compare' ? { ...d, cond: { ...c, symbol2: sym } } : d
+  return { ...d, cond: { ...c, symbol: sym } }
 }
 
 /** Comparators offered for a condition (compare mode only moves by %). */

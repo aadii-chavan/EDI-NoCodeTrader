@@ -24,7 +24,7 @@ import { moveUserData, normEmail, removeUserData, saveStrategies } from './strat
 import { loadUserStrategies } from './userData'
 import type { UserLoad } from './userData'
 import { errorsOf, validateSpec, warningsOf } from './strategyValidate'
-import { FORM_DAYS, formFromSpec, specFromForm } from './strategyForm'
+import { FORM_DAYS, formFromSpec, parseRupees, specFromForm } from './strategyForm'
 import { readPaperSpeed } from './paperClock'
 import { FEED, makeAlgoId, takenAlgoIds, usePaperRunner } from './usePaperRunner'
 import { SCREEN_LABEL, guardRoute, hashToRoute, routeToHash, startRoute, titleFor } from './route'
@@ -519,7 +519,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
         editForm(s => ({
           conds: s.conds.map((x, k) => (k === i ? setSymbol(x, 1, v) : x)),
           suggest: { i, field: 1 as const },
-          actionSymbol: i === 0 ? v : s.actionSymbol,
+          actionSymbol: i === 0 ? v.toUpperCase() : s.actionSymbol,
         })),
       onSymbol2: (v: string) =>
         editForm(s => ({
@@ -982,7 +982,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     /* settings */
     notifPrefs: ([
       { k: 'exec', label: 'Trade executed', note: 'Every filled order, with quantity and price.' },
-      { k: 'reject', label: 'Signal rejected', note: 'Duplicate guards, risk-ceiling breaches, window blocks.' },
+      { k: 'reject', label: 'Signal rejected', note: 'Risk-ceiling breaches, window blocks, an open position.' },
       { k: 'pause', label: 'Strategy paused or errored', note: 'Loss limits, broker session drops, API errors.' },
     ] as const).map(p => ({
       label: p.label, note: p.note, on: !!S.prefs[p.k],
@@ -1095,10 +1095,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       },
     ],
     riskText: S.risk.toLocaleString('en-IN'),
-    onRisk: (v: string) => {
-      const n = parseInt(String(v).replace(/[^0-9]/g, ''), 10)
-      touch({ risk: isNaN(n) ? 0 : n })
-    },
+    onRisk: (v: string) => touch({ risk: parseRupees(v) }),
     riskPresets: [1000, 2500, 5000, 10000, 25000].map(v => ({
       label: '₹' + v.toLocaleString('en-IN'),
       on: S.risk === v,

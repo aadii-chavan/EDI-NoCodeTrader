@@ -2,8 +2,9 @@
  * Whole-strategy validation. Errors block a paper run and activation;
  * warnings explain behaviour the user might not expect.
  */
-import { findInstrument } from '../data/instruments'
 import type { Instrument } from '../data/instruments'
+import { FORCE_CLOSE_MIN, MARKET_OPEN_MIN } from '../engine/market'
+import { DAILY_EVAL_MIN } from '../engine/paper'
 import { COMPARATORS, TIMEFRAMES, validateCondition } from './conditions'
 import { MAX_CONDITIONS, fastestTimeframe } from './strategy'
 import type { StrategySpec } from './strategy'
@@ -17,6 +18,7 @@ const minutes = (t: string) => {
 }
 
 const isEvent = (cmp: string) => COMPARATORS.find(c => c.id === cmp)?.event === true
+const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 
 export function validateSpec(
   spec: StrategySpec,
@@ -26,7 +28,9 @@ export function validateSpec(
   const out: SpecIssue[] = []
   const error = (path: string, message: string) => out.push({ path, severity: 'error', message })
   const warn = (path: string, message: string) => out.push({ path, severity: 'warning', message })
-  const listed = (s: string) => findInstrument(s, instruments) !== null
+  // Exact match: the engine and the feed look symbols up exactly as stored
+  // (the form and the loader normalise them), so validation must too.
+  const listed = (s: string) => instruments.some(i => i.symbol === s)
 
   /* conditions */
   if (spec.conditions.length > MAX_CONDITIONS) {
@@ -37,16 +41,16 @@ export function validateSpec(
     spec.conditions.forEach((c, i) => {
       const base = `conditions.${i}`
       for (const issue of validateCondition(c)) error(`${base}.${issue.field}`, issue.message)
-      if (c.symbol.trim() && !listed(c.symbol)) error(`${base}.symbol`, `“${c.symbol.trim()}” is not a listed instrument.`)
+      if (c.symbol.trim() && !listed(c.symbol)) error(`${base}.symbol`, `“${c.symbol}” is not a listed instrument.`)
       if (c.kind === 'compare' && c.symbol2.trim() && !listed(c.symbol2)) {
-        error(`${base}.symbol2`, `“${c.symbol2.trim()}” is not a listed instrument.`)
+        error(`${base}.symbol2`, `“${c.symbol2}” is not a listed instrument.`)
       }
     })
   }
 
   /* action */
-  const sym = spec.action.symbol.trim()
-  if (!sym) error('action.symbol', 'Pick the stock to trade.')
+  const sym = spec.action.symbol
+  if (!sym.trim()) error('action.symbol', 'Pick the stock to trade.')
   else if (!listed(sym)) error('action.symbol', `“${sym}” is not a listed instrument.`)
   if (spec.action.sizing.mode === 'fixed') {
     const q = spec.action.sizing.qty
@@ -68,6 +72,8 @@ export function validateSpec(
   }
   if (!(Number.isFinite(spec.riskCeiling) && spec.riskCeiling > 0)) {
     error('riskCeiling', 'The risk ceiling must be more than ₹0.')
+  } else if (!Number.isInteger(spec.riskCeiling)) {
+    error('riskCeiling', 'Enter the risk ceiling in whole rupees.')
   } else if (spec.riskCeiling > spec.paperCapital) {
     error('riskCeiling', 'The risk ceiling cannot be more than the paper capital.')
   }
@@ -79,7 +85,13 @@ export function validateSpec(
     if (s === null) error('window.start', 'Enter a start time as HH:MM.')
     if (e === null) error('window.end', 'Enter an end time as HH:MM.')
     if (s !== null && e !== null && s >= e) error('window.end', 'The end time must be after the start time.')
+    else if (s !== null && e !== null && (e <= MARKET_OPEN_MIN || s >= FORCE_CLOSE_MIN)) {
+      error('window.start', `This window is outside market hours (${hhmm(MARKET_OPEN_MIN)}–${hhmm(FORCE_CLOSE_MIN)}), so the strategy could never trade.`)
+    }
     if (spec.window.days.length === 0) error('window.days', 'Pick at least one day.')
+    else if (spec.window.days.some(d => !Number.isInteger(d) || d < 1 || d > 5)) {
+      error('window.days', 'Trading days must be Monday to Friday.')
+    }
   }
 
   /* warnings (condition mode only: they describe how conditions combine) */
@@ -91,12 +103,19 @@ export function validateSpec(
     const tfs = new Set(spec.conditions.map(c => c.timeframe))
     if (tfs.size === 1 && tfs.has('1D')) {
       const days = opts.paperDays ?? 3
-      warn('conditions', `Every condition uses the daily chart, so the rule is checked once per trading day: about ${days} checks in a ${days}-day paper run.`)
+      warn('conditions', `Every condition uses the daily chart, so the rule is checked once per trading day, at ${hhmm(DAILY_EVAL_MIN)} on the previous session's completed candle: about ${days} checks in a ${days}-day paper run.`)
+      const w = spec.window
+      const s = w ? minutes(w.start) : null
+      const e = w ? minutes(w.end) : null
+      if (s !== null && e !== null && s < e && (DAILY_EVAL_MIN < s || DAILY_EVAL_MIN >= e)) {
+        warn('window', `Daily-only strategies are checked at ${hhmm(DAILY_EVAL_MIN)}, which is outside your time window, so every signal would be rejected.`)
+      }
     } else if (tfs.size > 1) {
       const fast = TIMEFRAMES.find(t => t.id === fastestTimeframe(spec))?.label ?? ''
-      warn('conditions', `Conditions use different timeframes. The rule is evaluated at the fastest one (${fast}).`)
+      warn('conditions', `Conditions use different timeframes. The rule is evaluated at the fastest one (${fast}); each condition reads its own last completed bar, and a cross counts only once.`)
     }
   }
+  warn('intraday', `Positions are intraday and close at ${hhmm(FORCE_CLOSE_MIN)}.`)
   return out
 }
 

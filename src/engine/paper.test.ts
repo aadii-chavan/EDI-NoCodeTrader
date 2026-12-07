@@ -5,10 +5,10 @@ import type { MarketFeed } from './feed'
 import {
   inSquareOffWindow, isMarketOpen, isTradingDay, MINUTE_MS, nextMarketOpen, tradingDaysBetween,
 } from './market'
-import { buildReport, createPaperRun, isRunComplete, stepPaperRun } from './paper'
+import { buildReport, createPaperRun, historyFor, isRunComplete, stepPaperRun } from './paper'
 import type { StepOptions } from './paper'
 import { fillPrice, orderCosts } from './costs'
-import { sizePosition } from './sizing'
+import { maxQtyWithin, plannedLoss, sizePosition } from './sizing'
 import { preTradeChecks } from './compliance'
 import type { Bar, PaperRun, RejectReason } from './types'
 import { defaultSpec, specHash } from '../state/strategy'
@@ -42,6 +42,37 @@ class ScriptFeed implements MarketFeed {
       out.unshift({ t, o, c, h: Math.max(o, c), l: Math.min(o, c), v: 1000 })
     }
     return out
+  }
+}
+
+/** Flat 1-minute bars (o = h = l = c) from a price script, jumping to `gapPrice` at `gapAt`: a real gap between two bars. */
+class GapFeed extends ScriptFeed {
+  private px: (t: number) => number
+  constructor(price: (t: number) => number, gapAt: number, gapPrice: number) {
+    const px = (t: number) => (t >= gapAt ? gapPrice : price(t))
+    super(px)
+    this.px = px
+  }
+  getBars(_s: string, _tf: string, count: number, atTime: number): Bar[] {
+    return super.getBars(_s, _tf, count, atTime).map(b => ({ ...b, h: this.px(b.t), l: this.px(b.t), c: this.px(b.t), o: this.px(b.t) }))
+  }
+}
+
+/** Groups the 1-minute script into completed bars of any intraday timeframe (aligned to 09:15). */
+class TfFeed extends ScriptFeed {
+  getBars(s: string, tf: string, count: number, atTime: number): Bar[] {
+    const n = ({ '1m': 1, '5m': 5, '15m': 15, '1h': 60 } as Record<string, number>)[tf] ?? 1
+    if (n === 1) return super.getBars(s, tf, count, atTime)
+    const mins = super.getBars(s, '1m', count * n + n, atTime)
+    const out: Bar[] = []
+    for (const b of mins) {
+      const since = Math.round((b.t - ist(MON, '09:15')) / MINUTE_MS) % 1440
+      if (since % n !== 0) continue
+      const group = mins.filter(x => x.t >= b.t && x.t < b.t + n * MINUTE_MS)
+      if (group.length < n) continue
+      out.push({ t: b.t, o: group[0].o, c: group[n - 1].c, h: Math.max(...group.map(x => x.h)), l: Math.min(...group.map(x => x.l)), v: 1 })
+    }
+    return out.slice(-count)
   }
 }
 
@@ -120,12 +151,6 @@ describe('stepPaperRun', () => {
     expect(rejects(r)).toEqual(['square_off_window'])
   })
 
-  it('suppresses a duplicate signal within 30 seconds', () => {
-    const at = ist(MON, '10:00')
-    const { run: r } = run(spec(), new ScriptFeed(stepUp(at)), start, ist(MON, '10:05'), {}, { lastSignalAt: at - 10_000 })
-    expect(rejects(r)).toEqual(['duplicate'])
-  })
-
   it('allows one open position per strategy (no pyramiding)', () => {
     const s = spec({ conditions: [cross({ comparator: 'is_above' })] })
     const { run: r } = run(s, new ScriptFeed(stepUp(ist(MON, '10:00'))), start, ist(MON, '10:03'))
@@ -142,21 +167,33 @@ describe('stepPaperRun', () => {
     expect(rejects(run(tiny, feed, start, ist(MON, '10:05')).run)).toEqual(['qty_below_one'])
   })
 
-  it('blocks the order when a pre-trade check fails', () => {
-    const opts = { session: { brokerActive: true, ipWhitelisted: true, twoFactorValid: false } }
-    const { run: r } = run(spec(), new ScriptFeed(stepUp(ist(MON, '10:00'))), start, ist(MON, '10:05'), opts)
+  it('blocks a live order when a pre-trade check fails', () => {
+    const opts = { session: { brokerActive: true, ipWhitelisted: true, twoFactorValid: false }, algoId: 'NCT-1-AA' }
+    const { run: r } = run(spec(), new ScriptFeed(stepUp(ist(MON, '10:00'))), start, ist(MON, '10:05'), opts, { mode: 'live' })
     expect(rejects(r)).toEqual(['compliance'])
     expect(r.events.find(e => e.kind === 'reject')!.detail).toContain('2FA session: fail')
   })
 
-  it('exits at the stop-loss and books net P&L after costs', () => {
+  it('never gates a paper run on broker state: those checks are simulated', () => {
+    const opts = { session: { brokerActive: false, ipWhitelisted: false, twoFactorValid: false } }
+    const { run: r } = run(spec(), new ScriptFeed(stepUp(ist(MON, '10:00'))), start, ist(MON, '10:05'), opts)
+    expect(rejects(r)).toEqual([])
+    expect(r.position).not.toBeNull()
+    expect(r.events.find(e => e.kind === 'compliance')!.detail).toBe('Broker account: simulated · Static IP: simulated · 2FA session: simulated · Algo-ID: n/a (paper)')
+  })
+
+  it('exits at the stop level when a bar touches it, and books net P&L after costs', () => {
     const s = spec({ exits: { takeProfitPct: 4, stopLossPct: 2 } })
+    // the 10:59 bar opens at 101 and closes at 98, so its low touches the stop
     const price = (t: number) => (t < ist(MON, '10:00') ? 99 : t < ist(MON, '11:00') ? 101 : 98)
     const { run: r } = run(s, new ScriptFeed(price), start, ist(MON, '11:30'))
     expect(r.trades).toHaveLength(1)
     const t = r.trades[0]
-    expect(t).toMatchObject({ exitReason: 'stop-loss', exitAt: ist(MON, '11:00'), exitPrice: 98 * 0.9995 })
-    const gross = (98 * 0.9995 - 101 * 1.0005) * 10
+    const stop = 101 * 1.0005 * 0.98
+    expect(t).toMatchObject({ exitReason: 'stop-loss', exitAt: ist(MON, '11:00') })
+    expect(t.exitPrice).toBeCloseTo(stop * 0.9995, 9)
+    expect(t.flag).toBeUndefined()
+    const gross = (stop * 0.9995 - 101 * 1.0005) * 10
     expect(t.grossPnl).toBeCloseTo(gross, 2)
     expect(t.netPnl).toBeCloseTo(gross - t.costs, 2)
     expect(t.costs).toBeGreaterThan(0)
@@ -168,6 +205,7 @@ describe('stepPaperRun', () => {
     const price = (t: number) => (t < ist(MON, '10:00') ? 99 : t < ist(MON, '12:00') ? 101 : 106)
     const { run: r } = run(s, new ScriptFeed(price), start, ist(MON, '12:30'))
     expect(r.trades[0]).toMatchObject({ exitReason: 'take-profit', exitAt: ist(MON, '12:00') })
+    expect(r.trades[0].exitPrice).toBeCloseTo(101 * 1.0005 * 1.04 * 0.9995, 9)
     expect(r.trades[0].netPnl).toBeGreaterThan(0)
   })
 
@@ -181,7 +219,67 @@ describe('stepPaperRun', () => {
     const price = (t: number) => (t < ist(MON, '10:00') ? 99 : t < ist(MON, '11:00') ? 101 : 98)
     const { run: r } = run(s, new ScriptFeed(price), start, ist(MON, '11:30'))
     expect(r.trades[0]).toMatchObject({ side: 'SELL', exitReason: 'take-profit', entryPrice: 101 * 0.9995 })
+    // the short's target sits below the entry; buying back pays slippage
+    expect(r.trades[0].exitPrice).toBeCloseTo(101 * 0.9995 * 0.98 * 1.0005, 9)
     expect(r.trades[0].grossPnl).toBeGreaterThan(0)
+  })
+
+  it('stops a short out when a bar\'s high touches the stop above the entry', () => {
+    const s = spec({ action: { side: 'SELL', symbol: 'RELIANCE', sizing: { mode: 'fixed', qty: 10 } }, exits: { takeProfitPct: null, stopLossPct: 1 } })
+    const price = (t: number) => (t < ist(MON, '10:00') ? 99 : t < ist(MON, '11:00') ? 101 : 103)
+    const { run: r } = run(s, new ScriptFeed(price), start, ist(MON, '11:30'))
+    const stop = 101 * 0.9995 * 1.01
+    expect(r.trades[0]).toMatchObject({ side: 'SELL', exitReason: 'stop-loss', exitAt: ist(MON, '11:00') })
+    expect(r.trades[0].exitPrice).toBeCloseTo(stop * 1.0005, 9)
+    expect(r.trades[0].grossPnl).toBeLessThan(0)
+  })
+
+  it('fills at the open when a bar gaps through the stop, and flags a loss above the ceiling', () => {
+    // 2% stop, ceiling 1,000: 450 shares plan to lose about 935 at the stop; then a bar opens 10% lower.
+    const s = spec({
+      action: { side: 'BUY', symbol: 'RELIANCE', sizing: { mode: 'fixed', qty: 450 } },
+      exits: { takeProfitPct: null, stopLossPct: 2 }, riskCeiling: 1000,
+    })
+    const gapAt = ist(MON, '11:00')
+    const feed = new GapFeed(stepUp(ist(MON, '10:00')), gapAt, 90)
+    const { run: r } = run(s, feed, start, ist(MON, '11:30'))
+    const t = r.trades[0]
+    expect(t.exitReason).toBe('stop-loss')
+    expect(t.exitPrice).toBeCloseTo(90 * 0.9995, 9)
+    expect(t.netPnl).toBeLessThan(-1000)
+    expect(t.flag).toBe('ceiling_exceeded_by_gap')
+    expect(r.events.find(e => e.kind === 'exit')!.detail).toMatch(/gapped past the stop/)
+  })
+
+  it('keeps the realised loss of a stop-out within the ceiling when nothing gaps', () => {
+    const s = spec({
+      action: { side: 'BUY', symbol: 'RELIANCE', sizing: { mode: 'auto' } },
+      exits: { takeProfitPct: null, stopLossPct: 2 }, riskCeiling: 1000,
+    })
+    const price = (t: number) => (t < ist(MON, '10:00') ? 99 : t < ist(MON, '11:00') ? 101 : 98)
+    const { run: r } = run(s, new ScriptFeed(price), start, ist(MON, '11:30'))
+    const t = r.trades[0]
+    expect(t.exitReason).toBe('stop-loss')
+    expect(t.netPnl).toBeLessThan(0)
+    expect(-t.netPnl).toBeLessThanOrEqual(1000)
+    expect(t.flag).toBeUndefined()
+  })
+
+  it('counts a slower-timeframe cross once: no re-entry on later evaluations or after a stop-out', () => {
+    // 15-minute cross AND a 1-minute state that is always true; the 1-minute
+    // evaluations re-read the same completed 15-minute bar for 15 minutes.
+    const s = spec({
+      conditions: [cross({ timeframe: '15m' }), cross({ comparator: 'is_above', right: { kind: 'value', value: 50 } })],
+      exits: { takeProfitPct: null, stopLossPct: 2 },
+    })
+    const price = (t: number) => (t < ist(MON, '10:00') ? 99 : t < ist(MON, '10:05') ? 101 : 98)
+    const { run: r } = run(s, new TfFeed(price), start, ist(MON, '10:40'))
+    expect(r.signals).toBe(1)
+    expect(r.trades).toHaveLength(1)
+    expect(r.trades[0].exitReason).toBe('stop-loss')
+    expect(r.position).toBeNull()
+    const latched = r.events.filter(e => e.kind === 'scan' && e.detail.includes('Already counted'))
+    expect(latched.length).toBeGreaterThan(0)
   })
 })
 
@@ -189,32 +287,72 @@ describe('sizing', () => {
   const flat: Bar[] = Array.from({ length: 40 }, (_, i) => ({ t: i, o: 100, h: 101, l: 99, c: 100, v: 1 }))
   const auto = (over: Partial<StrategySpec> = {}) => spec({ action: { side: 'BUY', symbol: 'RELIANCE', sizing: { mode: 'auto' } }, ...over })
 
-  it('caps notional value when there is no stop', () => {
-    const r = sizePosition(auto(), 100, flat)
-    expect(r).toMatchObject({ ok: true, riskPerShare: 100, maxQtyByRisk: 50, atrRatio: 1, finalQty: 50 })
+  it('keeps the planned loss at the stop, with slippage and costs, within the ceiling', () => {
+    for (const side of ['BUY', 'SELL'] as const) {
+      for (const [quote, sl, ceiling] of [[2850, 2, 5000], [498, 0.5, 2500], [4120, 4, 25000], [100, 0.01, 1000]]) {
+        const s = auto({ action: { side, symbol: 'RELIANCE', sizing: { mode: 'auto' } }, exits: { takeProfitPct: null, stopLossPct: sl }, riskCeiling: ceiling })
+        const q = maxQtyWithin(s, quote)
+        expect(q).toBeGreaterThan(0)
+        expect(plannedLoss(s, quote, q).loss).toBeLessThanOrEqual(ceiling)
+        expect(plannedLoss(s, quote, q + 1).loss).toBeGreaterThan(ceiling)
+      }
+    }
   })
 
-  it('uses the stop distance as risk per share', () => {
-    const r = sizePosition(auto({ exits: { takeProfitPct: null, stopLossPct: 2 } }), 100, flat)
-    expect(r).toMatchObject({ riskPerShare: 2, maxQtyByRisk: 2500, finalQty: 2500 })
+  it('counts both legs\' slippage and costs in the planned loss', () => {
+    const s = auto({ exits: { takeProfitPct: null, stopLossPct: 2 } })
+    const entry = 2850 * 1.0005
+    const exit = entry * 0.98 * 0.9995
+    const pl = plannedLoss(s, 2850, 10)
+    expect(pl.perShare).toBeCloseTo(entry - exit, 9)
+    expect(pl.costs).toBeCloseTo(orderCosts('BUY', 10, entry).total + orderCosts('SELL', 10, exit).total, 9)
+    expect(pl.loss).toBeCloseTo(10 * (entry - exit) + pl.costs, 9)
+    // a short's stop is above the entry
+    const short = auto({ action: { side: 'SELL', symbol: 'RELIANCE', sizing: { mode: 'auto' } }, exits: { takeProfitPct: null, stopLossPct: 2 } })
+    const se = 2850 * 0.9995
+    expect(plannedLoss(short, 2850, 1).perShare).toBeCloseTo(se * 1.02 * 1.0005 - se, 9)
+  })
+
+  it('caps the whole trade value plus costs when there is no stop', () => {
+    const r = sizePosition(auto(), 100, flat)
+    expect(r.ok).toBe(true)
+    expect(r.riskPerShare).toBeCloseTo(100.05, 9)
+    expect(plannedLoss(auto(), 100, r.finalQty).loss).toBeLessThanOrEqual(5000)
+    expect(r.finalQty).toBe(49) // 50 × 100.05 is already above 5,000
   })
 
   it('reduces size when volatility is above its average, never increases it', () => {
-    // last bar's range doubles → current ATR above the 20-bar mean
     const spiky = flat.map((b, i) => (i === flat.length - 1 ? { ...b, h: 110, l: 90 } : b))
     const r = sizePosition(auto(), 100, spiky)
     expect(r.atrRatio).toBeLessThan(1)
-    expect(r.finalQty).toBe(Math.floor(50 * r.atrRatio))
+    expect(r.finalQty).toBe(Math.floor(r.maxQtyByRisk * r.atrRatio))
     const calm = flat.map((b, i) => (i < 30 ? { ...b, h: 110, l: 90 } : b))
-    expect(sizePosition(auto(), 100, calm).finalQty).toBe(50)
+    expect(sizePosition(auto(), 100, calm).finalQty).toBe(r.maxQtyByRisk)
   })
 
   it('rejects instead of resizing', () => {
-    expect(sizePosition(spec({ action: { side: 'BUY', symbol: 'X', sizing: { mode: 'fixed', qty: 51 } } }), 100, flat))
+    expect(sizePosition(spec({ action: { side: 'BUY', symbol: 'X', sizing: { mode: 'fixed', qty: 50 } } }), 100, flat))
       .toMatchObject({ ok: false, reject: 'risk_ceiling', finalQty: 0 })
+    expect(sizePosition(spec({ action: { side: 'BUY', symbol: 'X', sizing: { mode: 'fixed', qty: 49 } } }), 100, flat).ok).toBe(true)
     expect(sizePosition(auto({ riskCeiling: 99 }), 100, flat)).toMatchObject({ ok: false, reject: 'qty_below_one' })
-    expect(sizePosition(auto({ exits: { takeProfitPct: null, stopLossPct: 0.1 }, paperCapital: 100000 }), 100, flat))
+    expect(sizePosition(auto({ exits: { takeProfitPct: null, stopLossPct: 0.5 }, paperCapital: 100000, riskCeiling: 5000 }), 100, flat))
       .toMatchObject({ ok: false, reject: 'insufficient_capital' })
+  })
+
+  it('sizes SELL entries from the short side\'s fill', () => {
+    const s = spec({ action: { side: 'SELL', symbol: 'X', sizing: { mode: 'fixed', qty: 10 } }, exits: { takeProfitPct: null, stopLossPct: 1 } })
+    const r = sizePosition(s, 100, flat)
+    expect(r.ok).toBe(true)
+    expect(r.plannedLoss).toBeCloseTo(plannedLoss(s, 100, 10).loss, 9)
+    expect(r.riskPerShare).toBeCloseTo(100 * 0.9995 * 1.01 * 1.0005 - 100 * 0.9995, 9)
+  })
+})
+
+describe('warm-up history', () => {
+  it('fetches four times the warm-up, or warm-up plus 30, whichever is more', () => {
+    expect(historyFor(cross({ right: { kind: 'indicator', indicator: 'ema', params: { period: 200 } } }))).toBe(800 + 1)
+    expect(historyFor(cross({ right: { kind: 'indicator', indicator: 'ema', params: { period: 5 } } }))).toBe(35 + 1)
+    expect(historyFor(cross())).toBe(31 + 1)
   })
 })
 
@@ -226,16 +364,43 @@ describe('costs and compliance', () => {
 
   it('computes charges per leg', () => {
     // ₹10,000 order: brokerage min(20, 3) = 3; exchange 0.297; SEBI 0.01; GST 18% of 3.307 = 0.595
-    expect(orderCosts('BUY', 10, 1000)).toEqual({ brokerage: 3, stt: 0, exchange: 0.3, sebi: 0.01, stamp: 0.3, gst: 0.6, total: 4.2 })
-    expect(orderCosts('SELL', 10, 1000)).toEqual({ brokerage: 3, stt: 2.5, exchange: 0.3, sebi: 0.01, stamp: 0, gst: 0.6, total: 6.4 })
+    // the total is the sum of the rounded parts (4.21), not the rounded raw sum (4.20)
+    expect(orderCosts('BUY', 10, 1000)).toEqual({ brokerage: 3, stt: 0, exchange: 0.3, sebi: 0.01, stamp: 0.3, gst: 0.6, total: 4.21 })
+    expect(orderCosts('SELL', 10, 1000)).toEqual({ brokerage: 3, stt: 2.5, exchange: 0.3, sebi: 0.01, stamp: 0, gst: 0.6, total: 6.41 })
     expect(orderCosts('BUY', 100, 1000).brokerage).toBe(20)
   })
 
-  it('reports Algo-ID as n/a in paper mode', () => {
+  it('totals the rounded components, so a breakdown always adds up', () => {
+    for (const [side, qty, px] of [['BUY', 7, 333.33], ['SELL', 13, 2851.43], ['SELL', 1, 0.07], ['BUY', 999, 4120.06]] as const) {
+      const c = orderCosts(side, qty, px)
+      const sum = Math.round((c.brokerage + c.stt + c.exchange + c.sebi + c.stamp + c.gst) * 100) / 100
+      expect(c.total).toBe(sum)
+    }
+  })
+
+  it('reports Algo-ID as n/a and session checks as simulated in paper mode', () => {
     const base = { brokerActive: true, ipWhitelisted: true, twoFactorValid: true, algoId: null }
     expect(preTradeChecks({ ...base, mode: 'paper' }).checks[3].status).toBe('n/a (paper)')
+    const down = preTradeChecks({ ...base, brokerActive: false, mode: 'paper' })
+    expect(down.ok).toBe(true)
+    expect(down.checks.slice(0, 3).map(c => c.status)).toEqual(['simulated', 'simulated', 'simulated'])
     expect(preTradeChecks({ ...base, mode: 'live' }).ok).toBe(false)
     expect(preTradeChecks({ ...base, mode: 'live', algoId: 'A1' }).ok).toBe(true)
+  })
+})
+
+describe('fixture feed', () => {
+  it('never returns a partial daily bar', () => {
+    const feed = new FixtureFeed(INSTRUMENTS)
+    const fri = ist('2026-09-11', '00:00')
+    // before Monday's close the last daily bar is Friday's
+    expect(feed.getBars('TCS', '1D', 1, ist(MON, '14:30'))[0].t).toBe(fri + 555 * MINUTE_MS)
+    expect(feed.getBars('TCS', '1D', 1, ist(MON, '15:29'))[0].t).toBe(fri + 555 * MINUTE_MS)
+    // after the close Monday's full session is a bar
+    expect(feed.getBars('TCS', '1D', 1, ist(MON, '15:30'))[0].t).toBe(ist(MON, '09:15'))
+    // and an hourly bar only once it has closed
+    const h = feed.getBars('TCS', '1h', 1, ist(MON, '10:44'))
+    expect(h[0].t).toBe(ist(MON, '09:15'))
   })
 })
 

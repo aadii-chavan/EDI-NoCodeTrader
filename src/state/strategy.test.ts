@@ -7,6 +7,10 @@ import {
 } from './strategy'
 import type { Strategy, StrategySpec } from './strategy'
 import { validateSpec } from './strategyValidate'
+import { draftOf, setSymbol } from './condEdit'
+import { formFromSpec, parseRupees, specFromForm } from './strategyForm'
+import { parseStrategy } from './strategyShape'
+import { numIN, rupees } from '../lib/format'
 
 const T0 = 1_000
 const draft = (over: Partial<Strategy> = {}): Strategy => ({ ...createStrategy({ id: 's1', now: T0 }), ...over })
@@ -129,5 +133,68 @@ describe('validateSpec', () => {
     expect(validateSpec(spec(), INSTRUMENTS).find(i => i.severity === 'warning')?.message).toMatch(/about 3 checks/)
     expect(validateSpec(spec({ conditions: [c, fast], join: 'OR' }), INSTRUMENTS).map(i => i.message).join(' ')).toMatch(/fastest one \(5 min\)/)
     expect(paths(spec({ conditions: [c, { ...c, symbol: 'TCS' }], join: 'OR' }), 'warning')).not.toContain('join')
+  })
+})
+
+describe('symbols, windows and the risk input (phase 2)', () => {
+  it('normalises condition and action symbols at every entry point', () => {
+    const d = setSymbol(draftOf(spec().conditions[0]), 1, 'icici bank')
+    expect(d.cond.symbol).toBe('ICICI BANK')
+    const form = { ...formFromSpec(spec()), conds: [setSymbol(draftOf(spec().conditions[0]), 1, ' tcs ')], actionSymbol: ' tcs ' }
+    const out = specFromForm(form, spec())
+    expect(out.conditions[0].symbol).toBe('TCS')
+    expect(out.action.symbol).toBe('TCS')
+    // stored data is normalised on load
+    const raw = { ...createStrategy({ id: 'x', now: 1 }) }
+    raw.spec = { ...raw.spec, conditions: [{ ...raw.spec.conditions[0], symbol: ' reliance ' }], action: { ...raw.spec.action, symbol: 'reliance' } }
+    const loaded = parseStrategy(raw)!
+    expect(loaded.spec.conditions[0].symbol).toBe('RELIANCE')
+    expect(loaded.spec.action.symbol).toBe('RELIANCE')
+  })
+
+  it('validates symbols exactly as the engine looks them up', () => {
+    const lower = spec()
+    lower.conditions = [{ ...lower.conditions[0], symbol: 'tcs' }]
+    expect(paths(lower)).toContain('conditions.0.symbol')
+    expect(paths(spec({ action: { side: 'BUY', symbol: 'tcs', sizing: { mode: 'auto' } } }))).toContain('action.symbol')
+    expect(paths(spec())).toEqual([])
+  })
+
+  it('checks window days and market-hours overlap', () => {
+    const win = (start: string, end: string, days = [1, 2, 3, 4, 5]) => spec({ window: { start, end, days } })
+    expect(paths(win('09:30', '14:00', [0]))).toContain('window.days')
+    expect(paths(win('09:30', '14:00', [6]))).toContain('window.days')
+    expect(paths(win('09:30', '14:00', [1, 5]))).toEqual([])
+    expect(paths(win('16:00', '17:00'))).toContain('window.start')
+    expect(paths(win('08:00', '09:15'))).toContain('window.start')
+    expect(paths(win('15:15', '15:30'))).toContain('window.start')
+    expect(paths(win('08:00', '09:30'))).toEqual([])
+  })
+
+  it('warns when a daily-only window excludes the 09:16 check, and always about intraday square-off', () => {
+    const daily = spec() // the default condition is on the daily chart
+    expect(paths(daily, 'warning')).toContain('intraday')
+    expect(paths({ ...daily, window: { start: '10:00', end: '12:00', days: [1, 2, 3, 4, 5] } }, 'warning')).toContain('window')
+    expect(paths({ ...daily, window: { start: '09:15', end: '12:00', days: [1, 2, 3, 4, 5] } }, 'warning')).not.toContain('window')
+    expect(validateSpec(daily, INSTRUMENTS).map(i => i.message).join(' ')).toMatch(/close at 15:15/)
+  })
+
+  it('takes whole rupees for the risk ceiling and never drops a decimal point', () => {
+    expect(parseRupees('2500.5')).toBe(2501)
+    expect(parseRupees('2500.4')).toBe(2500)
+    expect(parseRupees('2,500')).toBe(2500)
+    expect(parseRupees('₹ 10,000')).toBe(10000)
+    expect(parseRupees('abc')).toBe(0)
+    expect(parseRupees('')).toBe(0)
+    expect(parseRupees('-5')).toBe(0)
+    expect(paths(spec({ riskCeiling: 2500.5 }))).toContain('riskCeiling')
+  })
+
+  it('formats numbers en-IN without depending on the environment', () => {
+    expect(numIN(1234567.5, 2, 2)).toBe('12,34,567.50')
+    expect(numIN(999, 0, 2)).toBe('999')
+    expect(numIN(-0.004, 0, 2)).toBe('0')
+    expect(numIN(-1500.256, 0, 2)).toBe('-1,500.26')
+    expect(rupees(2850.1)).toBe('₹2,850.10')
   })
 })

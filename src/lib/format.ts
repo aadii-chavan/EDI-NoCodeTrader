@@ -10,23 +10,40 @@ export function rng(seed: number): () => number {
   }
 }
 
-/** Indian-grouped rupee formatting: 1234567 -> ₹12,34,567 */
-export function inr(n: number): string {
-  const neg = n < 0
-  const s = Math.abs(Math.round(n)).toString()
-  let out = s
-  if (s.length > 3) {
-    const last3 = s.slice(-3)
-    let rest = s.slice(0, -3)
-    const parts: string[] = []
-    while (rest.length > 2) {
-      parts.unshift(rest.slice(-2))
-      rest = rest.slice(0, -2)
-    }
-    if (rest) parts.unshift(rest)
-    out = parts.join(',') + ',' + last3
+/** Indian digit grouping of a string of digits: "1234567" -> "12,34,567". */
+function groupIN(digits: string): string {
+  if (digits.length <= 3) return digits
+  const last3 = digits.slice(-3)
+  let rest = digits.slice(0, -3)
+  const parts: string[] = []
+  while (rest.length > 2) {
+    parts.unshift(rest.slice(-2))
+    rest = rest.slice(0, -2)
   }
-  return (neg ? '-₹' : '₹') + out
+  if (rest) parts.unshift(rest)
+  return parts.join(',') + ',' + last3
+}
+
+/**
+ * en-IN number formatting without Intl, so text built from it is identical in
+ * every environment: 1234567.5 -> "12,34,567.5" (minFrac..maxFrac decimals).
+ */
+export function numIN(n: number, minFrac = 0, maxFrac = 2): string {
+  if (!Number.isFinite(n)) return '—'
+  const fixed = Math.abs(n).toFixed(maxFrac)
+  const [int, frac0 = ''] = fixed.split('.')
+  let frac = frac0
+  while (frac.length > minFrac && frac.endsWith('0')) frac = frac.slice(0, -1)
+  const zero = /^[0.]*$/.test(fixed)
+  return (n < 0 && !zero ? '-' : '') + groupIN(int) + (frac ? '.' + frac : '')
+}
+
+/** ₹ with paise: 1234.5 -> "₹1,234.50". */
+export const rupees = (n: number) => '₹' + numIN(n, 2, 2)
+
+/** Indian-grouped whole rupees: 1234567 -> ₹12,34,567 */
+export function inr(n: number): string {
+  return (n < 0 ? '-₹' : '₹') + groupIN(Math.abs(Math.round(n)).toString())
 }
 
 /** Reference price of a listed instrument; 1000 for anything unknown (only used for defaults). */

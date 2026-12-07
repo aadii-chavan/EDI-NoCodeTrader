@@ -13,6 +13,7 @@ import { COMPARATORS, TIMEFRAMES, isIndicatorId } from './conditions'
 import type { Operand, StrategyCondition } from './conditions'
 import type { Strategy, StrategySpec, StrategyStatus } from './strategy'
 import type { PaperEvent, PaperPosition, PaperRun, PaperTrade } from '../engine/types'
+import { normConditionSymbols, normSymbol } from './strategyForm'
 
 type Obj = Record<string, unknown>
 
@@ -97,11 +98,15 @@ export function parseRun(v: unknown): PaperRun | null {
     && oneOf(v.mode, ['paper', 'live'] as const)
     && oneOf(v.status, ['running', 'complete', 'stopped'] as const)
     && [v.targetTradingDays, v.tradingDaysCompleted, v.startedAt, v.cursor, v.checks, v.signals, v.rejections, v.seq].every(fin)
-    && (v.lastSignalAt === undefined || nullFin(v.lastSignalAt))
+    && (v.seenEventBars === undefined || (Array.isArray(v.seenEventBars) && v.seenEventBars.every(nullFin)))
     && Array.isArray(v.events) && v.events.every(eventOk)
     && (v.position === null || positionOk(v.position))
     && Array.isArray(v.trades) && v.trades.every(tradeOk)
-  return ok ? ({ ...v, specHash: hash } as PaperRun) : null
+  if (!ok) return null
+  // Runs saved before the event latch existed start with an empty one.
+  const { lastSignalAt: _old, ...rest } = v
+  void _old
+  return { ...rest, specHash: hash, seenEventBars: Array.isArray(v.seenEventBars) ? v.seenEventBars : [] } as PaperRun
 }
 
 /** A stored strategy with every field checked, or null when anything is off. */
@@ -112,5 +117,11 @@ export function parseStrategy(v: unknown): Strategy | null {
   const paper = v.paper === null ? null : parseRun(v.paper)
   const live = v.live === null ? null : parseRun(v.live)
   if ((v.paper !== null && !paper) || (v.live !== null && !live)) return null
-  return { ...(v as Strategy), paper, live }
+  // Symbols are normalised on load, so validation and the engine agree on them.
+  const spec = v.spec as StrategySpec
+  return {
+    ...(v as Strategy),
+    spec: { ...spec, conditions: spec.conditions.map(normConditionSymbols), action: { ...spec.action, symbol: normSymbol(spec.action.symbol) } },
+    paper, live,
+  }
 }

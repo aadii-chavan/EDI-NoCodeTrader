@@ -49,9 +49,11 @@ export function orderCosts(side: 'BUY' | 'SELL', qty: number, price: number): Co
   const stamp = side === 'BUY' ? pct(value, STAMP_BUY_PCT) : 0
   const gst = pct(brokerage + exchange + sebi, GST_PCT)
   const round2 = (n: number) => Math.round(n * 100) / 100
-  return {
+  const parts = {
     brokerage: round2(brokerage), stt: round2(stt), exchange: round2(exchange), sebi: round2(sebi),
     stamp: round2(stamp), gst: round2(gst),
-    total: round2(brokerage + stt + exchange + sebi + stamp + gst),
   }
+  // The total is the sum of the rounded parts, so a breakdown always adds up.
+  const total = round2(parts.brokerage + parts.stt + parts.exchange + parts.sebi + parts.stamp + parts.gst)
+  return { ...parts, total }
 }

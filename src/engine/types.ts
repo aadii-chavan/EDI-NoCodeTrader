@@ -11,7 +11,6 @@ export type Bar = { t: number; o: number; h: number; l: number; c: number; v: nu
 export type RejectReason =
   | 'outside_window'
   | 'square_off_window'
-  | 'duplicate'
   | 'position_open'
   | 'risk_ceiling'
   | 'qty_below_one'
@@ -59,6 +58,8 @@ export type PaperTrade = {
   grossPnl: number
   costs: number
   netPnl: number
+  /** Set when the realised loss exceeded the risk ceiling: the price gapped past the stop. */
+  flag?: 'ceiling_exceeded_by_gap'
 }
 
 export type PaperRun = {
@@ -76,8 +77,12 @@ export type PaperRun = {
   checks: number
   signals: number
   rejections: number
-  /** Time of the last entry signal, for the duplicate guard. */
-  lastSignalAt: number | null
+  /**
+   * Per condition, the bar time an event (crosses) condition was last
+   * evaluated on. A cross counts once, on the first evaluation that sees its
+   * bar; this latch is the guard against re-firing.
+   */
+  seenEventBars: (number | null)[]
   /** Next event sequence number. */
   seq: number
   events: PaperEvent[]

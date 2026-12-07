@@ -5,16 +5,21 @@
  * events it produced. Replaying the same inputs gives identical events.
  *
  * The clock advances in whole minutes. On each minute while the market is
- * open the engine (1) checks exits on an open position, (2) force-closes at
- * 15:15, and (3) on evaluation minutes runs the pipeline
+ * open the engine (1) checks exits on an open position against the 1-minute
+ * bar that just closed (its high and low, so a stop touched inside the bar is
+ * caught), (2) force-closes at 15:15, and (3) on evaluation minutes runs the
+ * pipeline
  *   Scan -> Signal -> Validation -> Sizing -> Compliance -> Simulated fill
- * where every rejection is recorded as an event with its reason.
+ * where every rejection is recorded as an event with its reason. Conditions
+ * read completed bars of their own timeframe only, and a cross counts once
+ * (latched by bar time in run.seenEventBars).
  */
 import type { MarketFeed } from './feed'
 import type { PaperEvent, PaperPosition, PaperRun, PaperTrade, RejectReason, ExitReason } from './types'
 import { explainEntry } from './evaluate'
 import type { BarsBySymbol } from './evaluate'
 import { warmupBars } from './indicators'
+import { rupees } from '../lib/format'
 import { SIZING_BARS, sizePosition } from './sizing'
 import { fillPrice, orderCosts } from './costs'
 import { SESSION_FIXTURE, preTradeChecks } from './compliance'
@@ -30,18 +35,21 @@ import type { StrategySpec } from '../state/strategy'
 
 export const MIN_PAPER_DAYS = 3
 export const DEFAULT_TARGET_DAYS = 3
-/** A second identical signal within this many ms is suppressed. */
-export const DUPLICATE_WINDOW_MS = 30_000
-/** Daily-only strategies are evaluated once a day at this IST minute (14:30, before the square-off window). */
-export const DAILY_EVAL_MIN = 14 * 60 + 30
+/**
+ * Daily-only strategies are evaluated once a day at this IST minute (09:16):
+ * the previous session's daily bar is complete by then, and the position has
+ * the whole session before the 15:15 square-off.
+ */
+export const DAILY_EVAL_MIN = MARKET_OPEN_MIN + 1
 /** Scan events kept in run.events (all others are kept); run.checks still counts every scan. */
 export const MAX_SCAN_EVENTS = 200
-/** Extra history so smoothed indicators (EMA, Wilder) settle before they're read. */
+/** History is the larger of 4× the warm-up and warm-up + this, so EMA, RSI, ATR and MACD seeds settle close to standard charts. */
 const HISTORY_PAD = 30
+const HISTORY_MULT = 4
 
 const TF_MINUTES: Record<Timeframe, number> = { '1m': 1, '5m': 5, '15m': 15, '1h': 60, '1D': 0 }
 
-const money = (n: number) => '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const money = rupees
 const signed = (n: number) => (n >= 0 ? '+' : '−') + money(Math.abs(n))
 
 export function createPaperRun(specHashValue: string, now: number, opts: {
@@ -58,7 +66,7 @@ export function createPaperRun(specHashValue: string, now: number, opts: {
     checks: 0,
     signals: 0,
     rejections: 0,
-    lastSignalAt: null,
+    seenEventBars: [],
     seq: 0,
     events: [],
     position: null,
@@ -71,15 +79,16 @@ export const isRunComplete = (run: Pick<PaperRun, 'targetTradingDays' | 'trading
   run.tradingDaysCompleted >= requiredDays(run)
 
 /** Bars a condition needs for one evaluation. */
-function historyFor(cond: StrategyCondition): number {
+export function historyFor(cond: StrategyCondition): number {
   if (cond.kind === 'compare') return 2
   const w = (op: Operand) => (op.kind === 'value' ? 1 : warmupBars(op.indicator, op.params))
   const look = comparatorSpec(cond.comparator).pct ? (cond.lookback ?? DEFAULT_LOOKBACK) : 1
-  return Math.max(w(cond.left), w(cond.right)) + look + HISTORY_PAD
+  const warm = Math.max(w(cond.left), w(cond.right))
+  return Math.max(warm * HISTORY_MULT, warm + HISTORY_PAD) + look
 }
 
 export type StepOptions = {
-  /** Session state for pre-trade checks; defaults to the demo fixture. */
+  /** Session state for live pre-trade checks; defaults to the demo fixture. Paper runs ignore it. */
   session?: Omit<ComplianceContext, 'mode' | 'algoId'>
   algoId?: string | null
 }
@@ -112,11 +121,12 @@ export function stepPaperRun(
   const session = opts.session ?? SESSION_FIXTURE
   const sym = spec.action.symbol
 
-  const closePosition = (at: number, quote: number, why: ExitReason) => {
+  /** Books the exit of the open position at `level` (before slippage); `how` explains where the level came from. */
+  const closePosition = (at: number, level: number, why: ExitReason, how: string) => {
     const p = run.position
     if (!p) return
     const exitSide = p.side === 'BUY' ? 'SELL' : 'BUY'
-    const px = fillPrice(exitSide, quote)
+    const px = fillPrice(exitSide, level)
     const exitCosts = orderCosts(exitSide, p.qty, px).total
     const gross = (p.side === 'BUY' ? px - p.entryPrice : p.entryPrice - px) * p.qty
     const costs = Math.round((p.entryCosts + exitCosts) * 100) / 100
@@ -125,22 +135,45 @@ export function stepPaperRun(
       side: p.side, symbol: p.symbol, qty: p.qty, entryPrice: p.entryPrice, entryAt: p.entryAt,
       exitPrice: px, exitAt: at, exitReason: why, grossPnl: Math.round(gross * 100) / 100, costs, netPnl: net,
     }
+    // The ceiling bounds the planned loss; only a gap past the stop can break it.
+    const overCeiling = net < 0 && -net > spec.riskCeiling
+    if (overCeiling) trade.flag = 'ceiling_exceeded_by_gap'
     run.trades.push(trade)
     run.position = null
     const label = why === 'take-profit' ? 'Take-profit hit' : why === 'stop-loss' ? 'Stop-loss hit' : 'Squared off at 15:15'
     emit(at, 'exit', `${label} — ${exitSide === 'SELL' ? 'sold' : 'bought back'} ${p.qty} × ${p.symbol} at ${money(px)}`,
-      `Quote ${money(quote)} with ${exitSide === 'SELL' ? '−' : '+'}slippage. Gross ${signed(trade.grossPnl)}, costs ${money(costs)}, net ${signed(net)}.`, why)
+      `${how} ${money(level)} with ${exitSide === 'SELL' ? '−' : '+'}slippage. Gross ${signed(trade.grossPnl)}, costs ${money(costs)}, net ${signed(net)}.`
+      + (overCeiling ? ` The loss exceeded your ${money(spec.riskCeiling)} ceiling: the price gapped past the stop.` : ''), why)
   }
 
+  /**
+   * Stop and target against the 1-minute bar that closed at `at` (high/low,
+   * so a touch inside the bar counts). A bar that opens past a level fills at
+   * its open (a gap); otherwise at the level. If one bar touches both, the
+   * stop is assumed first (the conservative choice). Then the 15:15 square-off.
+   */
   const checkExits = (at: number, minuteOfDay: number) => {
     const p = run.position
     if (!p) return
-    const q = feed.getQuote(p.symbol, at)
-    if (q === null) return
-    if (minuteOfDay >= FORCE_CLOSE_MIN) return closePosition(at, q, 'square-off')
-    const long = p.side === 'BUY'
-    if (p.stopPrice !== null && (long ? q <= p.stopPrice : q >= p.stopPrice)) return closePosition(at, q, 'stop-loss')
-    if (p.targetPrice !== null && (long ? q >= p.targetPrice : q <= p.targetPrice)) return closePosition(at, q, 'take-profit')
+    const bar = feed.getBars(p.symbol, '1m', 1, at)[0]
+    if (bar && bar.t === at - MINUTE_MS && bar.t >= p.entryAt) {
+      const long = p.side === 'BUY'
+      const level = (price: number | null, adverse: boolean) => {
+        if (price === null) return null
+        const down = long === adverse // a long's stop and a short's target are below
+        if (down ? bar.o <= price : bar.o >= price) return { px: bar.o, gap: true }
+        if (down ? bar.l <= price : bar.h >= price) return { px: price, gap: false }
+        return null
+      }
+      const stop = level(p.stopPrice, true)
+      if (stop) return closePosition(at, stop.px, 'stop-loss', stop.gap ? 'Bar opened past your stop at' : 'Stop touched inside the bar at')
+      const target = level(p.targetPrice, false)
+      if (target) return closePosition(at, target.px, 'take-profit', target.gap ? 'Bar opened past your target at' : 'Target touched inside the bar at')
+    }
+    if (minuteOfDay >= FORCE_CLOSE_MIN) {
+      const q = feed.getQuote(p.symbol, at)
+      if (q !== null) closePosition(at, q, 'square-off', 'Quote')
+    }
   }
 
   const evaluate = (at: number, minuteOfDay: number, dow: number) => {
@@ -152,15 +185,14 @@ export function stepPaperRun(
       if (c.kind === 'compare') bars[c.symbol2] = feed.getBars(c.symbol2, c.timeframe, n, at)
       return bars
     })
-    const entry = explainEntry(spec, { conditionBars, isFirstCheck })
+    const entry = explainEntry(spec, { conditionBars, isFirstCheck, seenEventBars: run.seenEventBars })
+    run.seenEventBars = entry.eventBars
     const detail = entry.results.map((r, i) => (entry.results.length > 1 ? `${i + 1}. ` : '') + r.text).join(' ')
     emit(at, 'scan', `Checked ${sym}${entry.pass ? ' — conditions met' : ''}`, detail)
     if (!entry.pass) return
 
     /* Signal */
-    const prevSignal = run.lastSignalAt
     run.signals += 1
-    run.lastSignalAt = at
     emit(at, 'signal', `Entry signal on ${sym}`, `${spec.entryMode === 'immediate' ? 'Immediate entry.' : spec.conditions.length > 1 ? `Conditions joined with ${spec.join} are met.` : 'Your condition is met.'} Passing to validation.`)
 
     /* Validation */
@@ -176,15 +208,11 @@ export function stepPaperRun(
       return reject(at, 'square_off_window', 'Signal rejected — square-off window',
         'No new intraday entries between 15:00 and 15:30; open positions close at 15:15.')
     }
-    if (prevSignal !== null && at - prevSignal < DUPLICATE_WINDOW_MS) {
-      return reject(at, 'duplicate', 'Duplicate signal rejected',
-        `An identical signal was processed ${Math.round((at - prevSignal) / 1000)} s earlier, inside the 30-second duplicate window.`)
-    }
     if (run.position) {
       return reject(at, 'position_open', 'Signal rejected — position already open',
         `Holding ${run.position.qty} × ${run.position.symbol}. One open position per strategy; no pyramiding.`)
     }
-    emit(at, 'validation', 'Signal validated', `${spec.window ? 'Inside your time window, o' : 'O'}utside the square-off window, no duplicate in the last 30 s, no open position.`)
+    emit(at, 'validation', 'Signal validated', `${spec.window ? 'Inside your time window, o' : 'O'}utside the square-off window, no open position.`)
 
     /* Sizing (at the quote the order would see) */
     const quote = feed.getQuote(sym, at)
@@ -216,7 +244,7 @@ export function stepPaperRun(
     run.position = pos
     const legs = [tp !== null ? `target ${money(pos.targetPrice as number)}` : '', sl !== null ? `stop ${money(pos.stopPrice as number)}` : ''].filter(Boolean).join(', ')
     emit(at, 'fill', `Simulated ${side} filled — ${pos.qty} × ${sym} at ${money(px)}`,
-      `Quote ${money(quote)} ${long ? '+' : '−'}0.05% slippage. Entry costs ${money(entryCosts)}.${legs ? ` Exits: ${legs}.` : ''} Squared off at 15:15 if still open.`)
+      `Quote ${money(quote)} ${long ? '+' : '−'}0.05% slippage. Entry costs ${money(entryCosts)}. Planned worst case ${money(sz.plannedLoss)}.${legs ? ` Exits: ${legs}.` : ''} Squared off at 15:15 if still open.`)
   }
 
   const closeDay = (at: number) => {

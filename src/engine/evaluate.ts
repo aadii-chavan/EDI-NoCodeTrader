@@ -6,6 +6,10 @@
  * - States (is_above / is_below, rises/falls by % over `lookback` bars,
  *   converges_with within `tolerancePct` % of the close) are judged on bar i.
  * - Any warm-up (null) value makes a condition false.
+ * - Bars are completed bars only (see MarketFeed), so a condition is always
+ *   judged on its own timeframe's last closed bar.
+ * - explainEntry latches events by bar time: a cross counts on the first
+ *   evaluation that sees its bar, never again on later evaluations.
  */
 import type { Bar } from './types'
 import { indicatorSeries } from './indicators'
@@ -15,12 +19,13 @@ import {
 } from '../state/conditions'
 import type { Operand, StrategyCondition, ValueKind } from '../state/conditions'
 import type { StrategySpec } from '../state/strategy'
+import { numIN } from '../lib/format'
 
 export type BarsBySymbol = Record<string, Bar[]>
 export type ConditionResult = { pass: boolean; text: string }
 
 function fmt(n: number, kind: ValueKind | null): string {
-  const s = n.toLocaleString('en-IN', { minimumFractionDigits: kind === 'price' ? 2 : 0, maximumFractionDigits: 2 })
+  const s = numIN(n, kind === 'price' ? 2 : 0, 2)
   return kind === 'price' ? '₹' + s : s
 }
 
@@ -119,25 +124,57 @@ export function evaluateCondition(cond: StrategyCondition, barsBySymbol: BarsByS
 }
 
 export type EntryContext = {
-  /** Bars for each condition (same order as spec.conditions), at that condition's timeframe. */
+  /** Completed bars for each condition (same order as spec.conditions), at that condition's timeframe. */
   conditionBars: BarsBySymbol[]
   /** True on the first evaluation of a run (immediate mode fires then). */
   isFirstCheck: boolean
+  /** Per condition, the bar time an event condition was last evaluated on (null = never). */
+  seenEventBars?: (number | null)[]
 }
 
-export type EntryResult = { pass: boolean; results: ConditionResult[] }
+export type EntryResult = {
+  pass: boolean
+  results: ConditionResult[]
+  /** Per condition, the bar time to remember for event conditions (null for states). */
+  eventBars: (number | null)[]
+}
 
-/** Applies the spec's single join. Each condition is judged on the last bar of its own series. */
+/** True for conditions that are events (crosses): true only on the bar where they happen. */
+export const isEventCondition = (c: StrategyCondition) => c.kind === 'rule' && comparatorSpec(c.comparator).event
+
+/**
+ * Applies the spec's single join. Each condition is judged on the last
+ * completed bar of its own timeframe. An event whose bar was already
+ * evaluated is not counted again, so a cross on a slower timeframe can't
+ * re-fire on every faster evaluation, or after a stop-out.
+ */
 export function explainEntry(spec: StrategySpec, ctx: EntryContext): EntryResult {
   if (spec.entryMode === 'immediate') {
-    return { pass: ctx.isFirstCheck, results: [{ pass: ctx.isFirstCheck, text: 'Immediate entry: trades once at the start of the run.' }] }
+    return {
+      pass: ctx.isFirstCheck,
+      results: [{ pass: ctx.isFirstCheck, text: 'Immediate entry: trades once at the start of the run.' }],
+      eventBars: [],
+    }
   }
+  const eventBars: (number | null)[] = []
   const results = spec.conditions.map((c, k) => {
     const bars = ctx.conditionBars[k] ?? {}
-    return explainCondition(c, bars, (bars[c.symbol]?.length ?? 0) - 1)
+    const series = bars[c.symbol] ?? []
+    const r = explainCondition(c, bars, series.length - 1)
+    if (!isEventCondition(c)) {
+      eventBars.push(null)
+      return r
+    }
+    const barT = series.at(-1)?.t ?? null
+    eventBars.push(barT)
+    const seen = ctx.seenEventBars?.[k] ?? null
+    if (r.pass && barT !== null && seen !== null && barT <= seen) {
+      return { pass: false, text: `${r.text} Already counted: a cross counts once, on the bar where it happens.` }
+    }
+    return r
   })
   const pass = results.length > 0 && (spec.join === 'AND' ? results.every(r => r.pass) : results.some(r => r.pass))
-  return { pass, results }
+  return { pass, results, eventBars }
 }
 
 export function evaluateEntry(spec: StrategySpec, ctx: EntryContext): boolean {

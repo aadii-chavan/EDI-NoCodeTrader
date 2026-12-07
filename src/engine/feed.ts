@@ -6,15 +6,16 @@ import type { Bar } from './types'
 import type { Timeframe } from '../state/conditions'
 import type { Instrument } from '../data/instruments'
 import {
-  DAY_MS, MARKET_CLOSE_MIN, MARKET_OPEN_MIN, MINUTE_MS, SESSION_MINUTES, istDayStart, istParts,
-  isMarketOpen, isTradingDay,
+  DAY_MS, MARKET_CLOSE_MIN, MARKET_OPEN_MIN, MINUTE_MS, SESSION_MINUTES, istDayStart, istParts, istTime,
+  isMarketOpen, isTradingDay, previousTradingDay,
 } from './market'
 import { rng } from '../lib/format'
 
 export interface MarketFeed {
   /**
-   * The last `count` bars at or before `atTime`. Intraday timeframes return
-   * completed bars only; '1D' returns completed days plus today's bar so far.
+   * The last `count` COMPLETED bars at or before `atTime`, for every
+   * timeframe: a bar is returned only once it has closed, and '1D' never
+   * includes today's session before 15:30.
    */
   getBars(symbol: string, timeframe: Timeframe, count: number, atTime: number): Bar[]
   /** The first traded price at or after `atTime`, or null when the market is closed. */
@@ -22,8 +23,12 @@ export interface MarketFeed {
 }
 
 const TF_MINUTES: Record<Exclude<Timeframe, '1D'>, number> = { '1m': 1, '5m': 5, '15m': 15, '1h': 60 }
-/** How far back getBars will look for history. */
+/** How far back (calendar days) intraday getBars will look for history. */
 const MAX_LOOKBACK_DAYS = 800
+/** Most daily bars of history the fixture serves (about eight years). */
+const MAX_DAILY_BARS = 2000
+/** Days of 1-minute paths kept in memory (least recently used are evicted). */
+const MINUTE_CACHE_DAYS = 96
 
 function strSeed(s: string): number {
   let h = 2166136261
@@ -51,7 +56,12 @@ function aggregate(bars: Bar[]): Bar {
  */
 export class FixtureFeed implements MarketFeed {
   private readonly ref: Map<string, number>
+  /** LRU of 1-minute paths, keyed symbol|day. */
   private readonly cache = new Map<string, Bar[]>()
+  /** One aggregate bar per completed symbol-day (small: no minute data kept). */
+  private readonly daily = new Map<string, Bar>()
+  /** Daily history ending at a given last completed day, keyed symbol|day (newest first, grown on demand). */
+  private readonly dailyHistory = new Map<string, { newestFirst: Bar[]; next: number }>()
   private readonly seed: number
 
   constructor(instruments: Instrument[], seed = 1) {
@@ -63,7 +73,12 @@ export class FixtureFeed implements MarketFeed {
   minuteBars(symbol: string, day: number): Bar[] {
     const key = `${symbol}|${day}`
     const hit = this.cache.get(key)
-    if (hit) return hit
+    if (hit) {
+      // refresh its LRU position
+      this.cache.delete(key)
+      this.cache.set(key, hit)
+      return hit
+    }
     const ref = this.ref.get(symbol) ?? 1000
     const s = strSeed(symbol)
     const k = Math.round(day / DAY_MS)
@@ -87,7 +102,39 @@ export class FixtureFeed implements MarketFeed {
       bars.push({ t: day + (MARKET_OPEN_MIN + m) * MINUTE_MS, o, h, l, c, v })
     }
     this.cache.set(key, bars)
+    if (this.cache.size > MINUTE_CACHE_DAYS) this.cache.delete(this.cache.keys().next().value as string)
     return bars
+  }
+
+  /** The whole session of `day` as one daily bar. */
+  private dayBar(symbol: string, day: number): Bar {
+    const key = `${symbol}|${day}`
+    let bar = this.daily.get(key)
+    if (!bar) {
+      bar = aggregate(this.minuteBars(symbol, day))
+      this.daily.set(key, bar)
+    }
+    return bar
+  }
+
+  /** The last `count` completed daily bars, oldest first, ending with the last session closed by `atTime`. */
+  private dailyBars(symbol: string, atTime: number, count: number): Bar[] {
+    const want = Math.min(count, MAX_DAILY_BARS)
+    const closedToday = isTradingDay(atTime) && atTime >= istTime(atTime, MARKET_CLOSE_MIN)
+    const last = closedToday ? istDayStart(atTime) : previousTradingDay(atTime)
+    const key = `${symbol}|${last}`
+    let entry = this.dailyHistory.get(key)
+    if (!entry) {
+      entry = { newestFirst: [], next: last }
+      this.dailyHistory.set(key, entry)
+      if (this.dailyHistory.size > 32) this.dailyHistory.delete(this.dailyHistory.keys().next().value as string)
+    }
+    // Extended lazily, only as far back as anyone has asked for.
+    while (entry.newestFirst.length < want) {
+      entry.newestFirst.push(this.dayBar(symbol, entry.next))
+      entry.next = previousTradingDay(entry.next)
+    }
+    return entry.newestFirst.slice(0, want).reverse()
   }
 
   /** Bars of one day at an intraday timeframe, completed by `atTime`. */
@@ -106,18 +153,13 @@ export class FixtureFeed implements MarketFeed {
 
   getBars(symbol: string, timeframe: Timeframe, count: number, atTime: number): Bar[] {
     if (count <= 0) return []
+    if (timeframe === '1D') return this.dailyBars(symbol, atTime, count)
     const chunks: Bar[][] = []
     let have = 0
     let day = istDayStart(atTime)
     for (let n = 0; n < MAX_LOOKBACK_DAYS && have < count; n++, day -= DAY_MS) {
       if (!isTradingDay(day)) continue
-      let bars: Bar[]
-      if (timeframe === '1D') {
-        const done = this.dayBars(symbol, day, 1, atTime)
-        bars = done.length ? [aggregate(done)] : []
-      } else {
-        bars = this.dayBars(symbol, day, TF_MINUTES[timeframe], atTime)
-      }
+      const bars = this.dayBars(symbol, day, TF_MINUTES[timeframe], atTime)
       if (bars.length) {
         chunks.unshift(bars)
         have += bars.length
