@@ -7,15 +7,18 @@ import { INSTRUMENTS } from '@nct/core'
 import { describeConfig, loadConfig, redact, secretsOf } from '../config'
 import type { Config } from '../config'
 import { CandleStore } from './candles'
-import type { Instrument } from './candles'
 import { DhanClient } from './client'
-import { loadNseEquities, resolveSymbols } from './instruments'
+import { loadSymbols } from './instruments'
+import type { Resolved } from './instruments'
 
 export type DhanServices = {
   client: DhanClient
   store: CandleStore
-  /** Dhan IDs for `symbols` (default: every core instrument). The instrument master is loaded once per process. */
-  resolve: (symbols?: readonly string[]) => Promise<Instrument[]>
+  /**
+   * Dhan IDs (and tick sizes) for `symbols` (default: every core instrument), from the small
+   * symbol file; the instrument master is read only when that file is stale or lacks a symbol.
+   */
+  resolve: (symbols?: readonly string[]) => Promise<Resolved[]>
 }
 
 /** A log function that strips the configured secrets. */
@@ -29,19 +32,25 @@ export function dhanServices(config: Config, log: (m: string) => void): DhanServ
   if (!config.credentials) return null
   const client = new DhanClient({ env: config.env, baseUrl: config.baseUrl, credentials: config.credentials, onWarn: log })
   const store = new CandleStore(client, config.cacheDir, log)
-  let equities: ReturnType<typeof loadNseEquities> | null = null
-  const resolve = async (symbols: readonly string[] = INSTRUMENTS.map(i => i.symbol)) => {
-    if (!equities) {
-      equities = loadNseEquities({ cacheDir: config.cacheDir, now: Date.now(), log })
-      equities.catch(() => { equities = null })
-    }
-    const resolved = resolveSymbols(symbols, await equities)
-    return [...resolved.values()].map(r => ({ symbol: r.symbol, securityId: r.securityId }))
+  const known = new Map<string, Resolved>()
+  // One lookup at a time, so concurrent first requests read the master at most once.
+  let chain: Promise<unknown> = Promise.resolve()
+  const resolve = (symbols: readonly string[] = INSTRUMENTS.map(i => i.symbol)): Promise<Resolved[]> => {
+    const next = chain.then(async () => {
+      const missing = symbols.filter(s => !known.has(s))
+      if (missing.length) {
+        const found = await loadSymbols({ cacheDir: config.cacheDir, now: Date.now(), symbols: missing, log })
+        for (const [s, r] of found) known.set(s, r)
+      }
+      return symbols.map(s => known.get(s)!)
+    })
+    chain = next.catch(() => undefined)
+    return next
   }
   return { client, store, resolve }
 }
 
-export type Setup = DhanServices & { config: Config; instruments: Instrument[]; log: (m: string) => void }
+export type Setup = DhanServices & { config: Config; instruments: Resolved[]; log: (m: string) => void }
 
 /** For the scripts: prints the mode, exits 2 without credentials, resolves `symbols`. */
 export async function setup(symbols: readonly string[]): Promise<Setup> {

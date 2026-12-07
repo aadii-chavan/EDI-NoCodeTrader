@@ -4,22 +4,41 @@
  *   Compact:  https://images.dhan.co/api-data/api-scrip-master.csv
  *   Detailed: https://images.dhan.co/api-data/api-scrip-master-detailed.csv
  * The compact file is used. Only NSE cash equity is kept: exchange NSE,
- * segment E (Equity), series EQ, instrument EQUITY. The filtered list is
- * cached on disk once per IST day.
+ * segment E (Equity), series EQ, instrument EQUITY.
  *
- * Column names follow the docs' Column Description table, compact tag first
- * and detailed tag second. That table doesn't list the security-ID column, so
- * both SEM_SMST_SECURITY_ID (compact) and SECURITY_ID (detailed) are accepted.
+ * The master is about 28 MB and 222k rows, so it is read as a stream, one
+ * line at a time, keeping only NSE EQ rows. Then only the symbols asked for
+ * are written to a small file, <cacheDir>/instruments/symbols.json. The server
+ * reads that file on start and goes back to the master only when the file is
+ * older than SYMBOL_CACHE_DAYS or lacks a symbol.
+ *
+ * Columns: the compact header was checked against the file on 7 Dec 2026:
+ * SEM_EXM_EXCH_ID, SEM_SEGMENT, SEM_SMST_SECURITY_ID, SEM_INSTRUMENT_NAME,
+ * SEM_EXPIRY_CODE, SEM_TRADING_SYMBOL, SEM_LOT_UNITS, SEM_CUSTOM_SYMBOL,
+ * SEM_EXPIRY_DATE, SEM_STRIKE_PRICE, SEM_OPTION_TYPE, SEM_TICK_SIZE,
+ * SEM_EXPIRY_FLAG, SEM_EXCH_INSTRUMENT_TYPE, SEM_SERIES, SM_SYMBOL_NAME.
+ * The detailed file's names are accepted as a fallback.
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { INSTRUMENTS, istParts } from '@nct/core'
+import { DAY_MS, INSTRUMENTS } from '@nct/core'
 import type { FetchLike } from './client'
 
 export const INSTRUMENT_MASTER_URL = 'https://images.dhan.co/api-data/api-scrip-master.csv'
+/** Security IDs rarely change; the small symbol file is refreshed after this many days. */
+export const SYMBOL_CACHE_DAYS = 7
 
-export type DhanEquity = { securityId: number; tradingSymbol: string; name: string }
-export type Resolved = { symbol: string; securityId: number; tradingSymbol: string }
+export type DhanEquity = {
+  securityId: number
+  tradingSymbol: string
+  name: string
+  /**
+   * Price step in rupees. The master's SEM_TICK_SIZE is in paise (TCS 10 = ₹0.10,
+   * HDFCBANK 5 = ₹0.05, WIPRO 1 = ₹0.01 on 7 Dec 2026). null when absent.
+   */
+  tick: number | null
+}
+export type Resolved = { symbol: string; securityId: number; tradingSymbol: string; tick: number | null }
 
 const COLUMNS = {
   exchange: ['SEM_EXM_EXCH_ID', 'EXCH_ID'],
@@ -29,6 +48,7 @@ const COLUMNS = {
   series: ['SEM_SERIES', 'SERIES'],
   instrument: ['SEM_INSTRUMENT_NAME', 'INSTRUMENT'],
   name: ['SM_SYMBOL_NAME', 'SYMBOL_NAME'],
+  tick: ['SEM_TICK_SIZE', 'TICK_SIZE'],
 } as const
 
 /**
@@ -41,69 +61,133 @@ export const SYMBOL_ALIASES: Record<string, string> = {
   'ICICI BANK': 'ICICIBANK',
 }
 
-/** Splits CSV text into rows (RFC 4180: quoted fields, doubled quotes, CRLF). */
-export function parseCsv(text: string): string[][] {
-  const rows: string[][] = []
-  let row: string[] = []
+/** Splits one CSV line into fields (RFC 4180 quoting: quoted commas, doubled quotes). */
+export function splitCsvLine(line: string): string[] {
+  const out: string[] = []
   let field = ''
   let quoted = false
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
     if (quoted) {
       if (ch === '"') {
-        if (text[i + 1] === '"') {
+        if (line[i + 1] === '"') {
           field += '"'
           i++
         } else quoted = false
       } else field += ch
     } else if (ch === '"') quoted = true
     else if (ch === ',') {
-      row.push(field)
-      field = ''
-    } else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && text[i + 1] === '\n') i++
-      row.push(field)
-      if (row.length > 1 || row[0] !== '') rows.push(row)
-      row = []
+      out.push(field)
       field = ''
     } else field += ch
   }
-  if (field !== '' || row.length) {
-    row.push(field)
-    rows.push(row)
-  }
+  out.push(field)
+  return out
+}
+
+/** Splits CSV text into rows (quoted fields, doubled quotes, CRLF; a quoted field may hold a newline). */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = []
+  for (const line of csvLines(text)) if (line !== '') rows.push(splitCsvLine(line))
   return rows
 }
 
-/** The NSE cash-equity (series EQ) rows of an instrument master CSV. */
-export function nseEquities(csv: string): DhanEquity[] {
-  const [header, ...rows] = parseCsv(csv)
-  if (!header) throw new Error('Instrument master is empty.')
-  const names = header.map(h => h.trim().replace(/^﻿/, ''))
-  const col = (key: keyof typeof COLUMNS, required = true) => {
-    const i = names.findIndex(n => (COLUMNS[key] as readonly string[]).includes(n))
-    if (i < 0 && required) {
-      throw new Error(`Instrument master has no ${COLUMNS[key].join(' / ')} column. Columns: ${names.slice(0, 30).join(', ')}`)
+/** Lines of CSV text, keeping a quoted newline inside its line. */
+function* csvLines(text: string): Generator<string> {
+  let start = 0
+  let quotes = 0
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '"') quotes++
+    else if ((ch === '\n' || ch === '\r') && quotes % 2 === 0) {
+      yield text.slice(start, i)
+      if (ch === '\r' && text[i + 1] === '\n') i++
+      start = i + 1
+      quotes = 0
     }
-    return i
   }
-  const ex = col('exchange')
-  const seg = col('segment')
-  const id = col('securityId')
-  const sym = col('tradingSymbol')
-  const ser = col('series')
-  const ins = col('instrument', false)
-  const nm = col('name', false)
-  const out: DhanEquity[] = []
-  for (const r of rows) {
+  if (start < text.length) yield text.slice(start)
+}
+
+/** Keeps NSE cash-equity series EQ rows, fed one CSV line at a time (header first). */
+export class NseEquityFilter {
+  readonly rows: DhanEquity[] = []
+  private idx: Record<keyof typeof COLUMNS, number> | null = null
+
+  line(raw: string): void {
+    if (raw === '') return
+    if (!this.idx) {
+      const names = splitCsvLine(raw).map(h => h.trim().replace(/^﻿/, ''))
+      const find = (key: keyof typeof COLUMNS, required: boolean) => {
+        const i = names.findIndex(n => (COLUMNS[key] as readonly string[]).includes(n))
+        if (i < 0 && required) {
+          throw new Error(`Instrument master has no ${COLUMNS[key].join(' / ')} column. Columns: ${names.slice(0, 30).join(', ')}`)
+        }
+        return i
+      }
+      this.idx = {
+        exchange: find('exchange', true), segment: find('segment', true), securityId: find('securityId', true),
+        tradingSymbol: find('tradingSymbol', true), series: find('series', true),
+        instrument: find('instrument', false), name: find('name', false), tick: find('tick', false),
+      }
+      return
+    }
+    // Cheap pre-check: most of the 222k rows are derivatives or BSE.
+    if (!raw.startsWith('NSE,') && !raw.startsWith('"NSE"')) return
+    const r = splitCsvLine(raw)
+    const x = this.idx
     const cell = (i: number) => (i >= 0 ? (r[i] ?? '').trim() : '')
-    if (cell(ex) !== 'NSE' || cell(seg) !== 'E' || cell(ser) !== 'EQ') continue
-    if (ins >= 0 && cell(ins) !== 'EQUITY') continue
-    const securityId = Number(cell(id))
-    if (!Number.isInteger(securityId) || securityId <= 0 || !cell(sym)) continue
-    out.push({ securityId, tradingSymbol: cell(sym), name: cell(nm) })
+    if (cell(x.exchange) !== 'NSE' || cell(x.segment) !== 'E' || cell(x.series) !== 'EQ') return
+    if (x.instrument >= 0 && cell(x.instrument) !== 'EQUITY') return
+    const securityId = Number(cell(x.securityId))
+    if (!Number.isInteger(securityId) || securityId <= 0 || !cell(x.tradingSymbol)) return
+    const paise = Number(cell(x.tick))
+    this.rows.push({
+      securityId, tradingSymbol: cell(x.tradingSymbol), name: cell(x.name),
+      tick: cell(x.tick) && Number.isFinite(paise) && paise > 0 ? paise / 100 : null,
+    })
   }
-  return out
+
+  done(): DhanEquity[] {
+    if (!this.idx) throw new Error('Instrument master is empty.')
+    return this.rows
+  }
+}
+
+/** The NSE cash-equity (series EQ) rows of an instrument master CSV held in memory. */
+export function nseEquities(csv: string): DhanEquity[] {
+  const f = new NseEquityFilter()
+  for (const line of csvLines(csv)) f.line(line)
+  return f.done()
+}
+
+/** The same, reading the CSV as a stream so the whole file is never held in memory. */
+export async function nseEquitiesFromStream(body: ReadableStream<Uint8Array>): Promise<DhanEquity[]> {
+  const f = new NseEquityFilter()
+  const decoder = new TextDecoder()
+  let buf = ''
+  const reader = body.getReader()
+  for (;;) {
+    const { done, value } = await reader.read()
+    buf += done ? decoder.decode() : decoder.decode(value, { stream: true })
+    // Emit complete lines; keep a trailing partial line (or an open quoted field) for the next chunk.
+    let start = 0
+    let quotes = 0
+    for (let i = 0; i < buf.length; i++) {
+      const ch = buf[i]
+      if (ch === '"') quotes++
+      else if ((ch === '\n' || ch === '\r') && quotes % 2 === 0) {
+        f.line(buf.slice(start, i))
+        if (ch === '\r' && buf[i + 1] === '\n') i++
+        start = i + 1
+        quotes = 0
+      }
+    }
+    buf = buf.slice(start)
+    if (done) break
+  }
+  if (buf) f.line(buf)
+  return f.done()
 }
 
 const key = (s: string) => s.toUpperCase().replace(/\s+/g, '')
@@ -121,7 +205,7 @@ export function resolveSymbols(symbols: readonly string[], equities: DhanEquity[
   for (const symbol of symbols) {
     const hits = byKey.get(key(SYMBOL_ALIASES[symbol] ?? symbol)) ?? []
     const ids = new Set(hits.map(h => h.securityId))
-    if (ids.size === 1) out.set(symbol, { symbol, securityId: hits[0].securityId, tradingSymbol: hits[0].tradingSymbol })
+    if (ids.size === 1) out.set(symbol, { symbol, securityId: hits[0].securityId, tradingSymbol: hits[0].tradingSymbol, tick: hits[0].tick })
     else if (ids.size === 0) problems.push(`${symbol}: no NSE EQ instrument with that trading symbol`)
     else problems.push(`${symbol}: ambiguous (${[...ids].join(', ')})`)
   }
@@ -132,26 +216,57 @@ export function resolveSymbols(symbols: readonly string[], equities: DhanEquity[
 /** Core's instrument list, resolved. */
 export const resolveCoreInstruments = (equities: DhanEquity[]) => resolveSymbols(INSTRUMENTS.map(i => i.symbol), equities)
 
+type SymbolFile = { savedAt: number; symbols: Record<string, Resolved> }
+
+export const symbolFilePath = (cacheDir: string) => path.join(cacheDir, 'instruments', 'symbols.json')
+
 /**
- * The NSE EQ list, from today's cache file (IST date) or downloaded and
- * filtered. The download is public: no credentials are sent.
+ * Dhan IDs for `symbols` (default: every core instrument), from the small
+ * symbol file when it is fresh and has them all, otherwise from the master,
+ * streamed and filtered, after which the file is rewritten with every core
+ * instrument plus the symbols asked for. The download is public: no
+ * credentials are sent.
  */
-export async function loadNseEquities(opts: { cacheDir: string; now: number; fetch?: FetchLike; log?: (m: string) => void }): Promise<DhanEquity[]> {
-  const dir = path.join(opts.cacheDir, 'instruments')
-  const file = path.join(dir, `nse-eq-${istParts(opts.now).dateKey}.json`)
+export async function loadSymbols(opts: {
+  cacheDir: string
+  now: number
+  symbols?: readonly string[]
+  fetch?: FetchLike
+  log?: (m: string) => void
+}): Promise<Map<string, Resolved>> {
+  const wanted = [...new Set(opts.symbols ?? INSTRUMENTS.map(i => i.symbol))]
+  const file = symbolFilePath(opts.cacheDir)
+  let cached: SymbolFile | null = null
   try {
-    const cached = JSON.parse(await readFile(file, 'utf8')) as DhanEquity[]
-    if (Array.isArray(cached) && cached.length) return cached
+    cached = JSON.parse(await readFile(file, 'utf8')) as SymbolFile
   } catch {
-    // No cache for today yet.
+    // No symbol file yet.
   }
-  opts.log?.(`[dhan] downloading instrument master ${INSTRUMENT_MASTER_URL}`)
+  const fresh = cached && opts.now - cached.savedAt < SYMBOL_CACHE_DAYS * DAY_MS
+  if (cached && fresh && wanted.every(s => cached.symbols[s])) {
+    return new Map(wanted.map(s => [s, cached.symbols[s]]))
+  }
+
+  opts.log?.(`[dhan] reading instrument master ${INSTRUMENT_MASTER_URL}`)
   const doFetch = opts.fetch ?? ((url, init) => fetch(url, init))
-  const res = await doFetch(INSTRUMENT_MASTER_URL, { signal: AbortSignal.timeout(60_000) })
-  if (!res.ok) throw new Error(`Instrument master download failed: HTTP ${res.status}`)
-  const list = nseEquities(await res.text())
-  if (list.length === 0) throw new Error('Instrument master has no NSE EQ rows: the file format may have changed.')
-  await mkdir(dir, { recursive: true })
-  await writeFile(file, JSON.stringify(list))
-  return list
+  const res = await doFetch(INSTRUMENT_MASTER_URL, { signal: AbortSignal.timeout(120_000) })
+  if (!res.ok || !res.body) throw new Error(`Instrument master download failed: HTTP ${res.status}`)
+  const equities = await nseEquitiesFromStream(res.body)
+  if (equities.length === 0) throw new Error('Instrument master has no NSE EQ rows: the file format may have changed.')
+  const keep = [...new Set([...INSTRUMENTS.map(i => i.symbol), ...wanted])]
+  // Resolve what can be resolved for the file; then resolve `wanted` strictly so its errors surface.
+  const forFile: Record<string, Resolved> = {}
+  for (const s of keep) {
+    try {
+      forFile[s] = resolveSymbols([s], equities).get(s)!
+    } catch {
+      // Left out of the file; reported below if it was asked for.
+    }
+  }
+  const result = resolveSymbols(wanted, equities)
+  await mkdir(path.dirname(file), { recursive: true })
+  const tmp = `${file}.${process.pid}.tmp`
+  await writeFile(tmp, JSON.stringify({ savedAt: opts.now, symbols: forFile } satisfies SymbolFile, null, 1))
+  await rename(tmp, file)
+  return result
 }
