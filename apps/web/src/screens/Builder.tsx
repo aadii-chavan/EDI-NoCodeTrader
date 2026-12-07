@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { C, F, NEG, shadowSm } from '../lib/theme'
-import { HoverBtn, HoverDiv } from '../components/Hoverable'
+import { HoverBtn } from '../components/Hoverable'
 import { useMediaQuery } from '../lib/useMediaQuery'
 import {
   BackLink, Eyebrow, Label, LinkBtn, PrimaryBtn, Section, SelectField, Segmented,
@@ -10,6 +10,7 @@ import type { App, CondField } from '../state/useApp'
 import { RealDataRun, RealPrice } from '../components/ServerPanels'
 import { PaperReportView } from '../components/PaperReportView'
 import { LiveRunPanel } from '../components/LiveRunPanel'
+import { StockPicker } from '../components/StockPicker'
 import type { ServerLink } from '../server/useServer'
 import { brokerPill } from '../server/mode'
 
@@ -49,7 +50,7 @@ export function Builder({ app, server }: { app: App; server: ServerLink }) {
         )}
 
         <RealPrice server={server} spec={app.spec} />
-        <Conditions app={app} />
+        <Conditions app={app} server={server} />
         <ActionStep app={app} />
         <ExitRules app={app} />
         <RiskCeiling app={app} />
@@ -141,7 +142,7 @@ function StatusChip({
   )
 }
 
-function Conditions({ app }: { app: App }) {
+function Conditions({ app, server }: { app: App; server: ServerLink }) {
   return (
     <Section>
       <div
@@ -343,60 +344,7 @@ function Conditions({ app }: { app: App }) {
                 </div>
               )}
 
-              {c.showSuggest && (
-                <div
-                  style={{
-                    marginTop: 14, border: `1px solid ${C.line3}`, borderRadius: 16,
-                    background: '#fff', overflow: 'hidden',
-                    boxShadow: '0 14px 34px -22px rgba(20,20,15,.45)',
-                    animation: 'fadein .16s ease',
-                  }}
-                >
-                  <div
-                    style={{
-                      padding: '10px 16px', font: `700 9px/1 ${F.body}`, letterSpacing: '.16em',
-                      textTransform: 'uppercase', color: C.faint, background: C.surfaceAlt,
-                    }}
-                  >
-                    Matching instruments · NSE
-                  </div>
-                  {c.suggestions.map(s => (
-                    <HoverDiv
-                      key={s.sym}
-                      onClick={s.pick}
-                      hover={{ background: '#f4f2ec' }}
-                      style={{
-                        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                        gap: 12, padding: '12px 16px', cursor: 'pointer',
-                        borderTop: `1px solid ${C.line2}`,
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <span
-                          style={{
-                            display: 'inline-flex', padding: '4px 9px', borderRadius: 7,
-                            border: '1px solid rgba(20,20,15,.2)', font: `600 11px/1 ${F.mono}`,
-                          }}
-                        >
-                          {s.sym}
-                        </span>
-                        <span style={{ font: `500 13px/1 ${F.body}`, color: C.muted }}>{s.name}</span>
-                      </div>
-                      <span style={{ font: `500 12px/1 ${F.mono}`, color: C.faint }}>₹{s.ltp}</span>
-                    </HoverDiv>
-                  ))}
-                  {c.noMatch && (
-                    <div
-                      style={{
-                        padding: '14px 16px', font: `500 13px/1 ${F.body}`, color: C.faint,
-                        borderTop: `1px solid ${C.line2}`,
-                      }}
-                    >
-                      No instrument matches that search.
-                    </div>
-                  )}
-                </div>
-              )}
+              {c.showSuggest && <StockPicker server={server} query={c.suggestQuery} onPick={c.pickSymbol} />}
             </div>
           </div>
         ))}

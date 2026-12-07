@@ -46,6 +46,13 @@ describe('api client', () => {
     expect(JSON.parse(String(calls[9].init.body))).toEqual({ note: 'closed it' })
   })
 
+  it('searches stocks with an encoded query', async () => {
+    const { f, calls } = fakeFetch(() => json({ query: 'm&m', total: 0, results: [] }))
+    await createApi({ fetch: f }).searchStocks('m&m bank', 5)
+    expect(calls[0].url).toBe('/api/instruments/search?q=m%26m%20bank&limit=5')
+    expect(JSON.stringify(calls[0].init.headers).toLowerCase()).not.toContain('token')
+  })
+
   it('returns data on success', async () => {
     const mode = { env: 'sandbox', dryRun: true, label: 'SIMULATED', orders: { target: 'sandbox', url: 'x', credentials: 'A / B', realSends: 'off' } }
     const api = createApi({ fetch: fakeFetch(() => json(mode)).f })

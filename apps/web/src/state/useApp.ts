@@ -29,6 +29,7 @@ import { notificationsFrom } from './notifications'
 import { SCREEN_LABEL, guardRoute, hashToRoute, routeToHash, startRoute, titleFor } from './route'
 import type { Route } from './route'
 import { STATIC_IP_TEXT } from '../server/mode'
+import { refPriceOf } from './refPrices'
 import type { AppProps, AppState, CondDraft, Pill, Screen } from './types'
 
 /** The "broker" name saved in the session once the server connection step is done. */
@@ -80,7 +81,7 @@ function openStrategy(s: AppState, id: string): Partial<AppState> {
 }
 
 function newDraft(s: AppState): Partial<AppState> {
-  const st = createStrategy({ id: newId(), spec: defaultSpec(), now: Date.now() })
+  const st = createStrategy({ id: newId(), spec: defaultSpec('RELIANCE', refPriceOf('RELIANCE')), now: Date.now() })
   const strategies = s.strategies.concat(st)
   return { strategies, ...openStrategy({ ...s, strategies }, st.id) }
 }
@@ -445,7 +446,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     const c = d.cond
     const issues = condIssues[i]
     const err = (field: string) => issues[field] ?? ''
-    const ref = priceOf(c.symbol)
+    const ref = refPriceOf(c.symbol)
     const edit = (fn: (x: CondDraft) => CondDraft) => setDraft(i, fn)
     const isCmp = c.kind === 'compare'
 
@@ -515,12 +516,6 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
 
     const q = S.suggest && S.suggest.i === i ? S.suggest : null
     const typed = q ? (q.field === 2 && c.kind === 'compare' ? c.symbol2 : c.symbol) : ''
-    const needle = String(typed).toLowerCase()
-    const matches = q
-      ? INSTRUMENTS.filter(
-          x => x.symbol.toLowerCase().indexOf(needle) === 0 || x.name.toLowerCase().indexOf(needle) >= 0,
-        )
-      : []
     const suggestField = q ? q.field : 1
 
     return {
@@ -609,13 +604,10 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
           150,
         ),
       showSuggest: !!q && !locked,
-      noMatch: !!q && matches.length === 0,
-      suggestions: matches.map(x => ({
-        sym: x.symbol,
-        name: x.name,
-        ltp: numIN(lastPrice(x.symbol, S.now), 2, 2),
-        pick: () => setDraft(i, y => setSymbol(y, suggestField, x.symbol)),
-      })),
+      /** What is typed in the stock field the picker is open for. */
+      suggestQuery: String(typed),
+      /** Puts a picked stock in that field (the picker only offers supported stocks as pickable). */
+      pickSymbol: (sym: string) => setDraft(i, y => setSymbol(y, suggestField, sym)),
       remove: () =>
         editForm(s => ({
           conds: s.conds.filter((_, k) => k !== i),
@@ -1168,7 +1160,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     addCond: () =>
       editForm(s => s.conds.length >= 3 ? {} : ({
         conds: s.conds.concat([draftOf({
-          ...defaultCondition(s.conds[0]?.cond.symbol || s.actionSymbol, 'rsi', priceOf(s.conds[0]?.cond.symbol || s.actionSymbol)),
+          ...defaultCondition(s.conds[0]?.cond.symbol || s.actionSymbol, 'rsi', refPriceOf(s.conds[0]?.cond.symbol || s.actionSymbol)),
           right: { kind: 'value', value: 32 },
         })]),
       })),

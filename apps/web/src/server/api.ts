@@ -29,6 +29,19 @@ export type Bar = { t: number; o: number; h: number; l: number; c: number; v: nu
 export type BarsTf = '1m' | '5m' | '15m' | '1h' | '1d'
 export type Bars = { symbol: string; tf: string; at: number; bars: Bar[] }
 
+export type StockHit = {
+  /** What a strategy uses: core's spelling for a supported stock ("HDFC BANK"), else the NSE symbol. */
+  symbol: string
+  tradingSymbol: string
+  name: string
+  securityId: number
+  tick: number | null
+  /** Only stocks core lists can be traded by the engine and the order guards. */
+  supported: boolean
+  reason: string | null
+}
+export type StockSearch = { query: string; total: number; results: StockHit[] }
+
 export type RunStatus = 'queued' | 'running' | 'complete' | 'failed'
 export type RunSummary = {
   runStatus: string
@@ -160,6 +173,7 @@ export function createApi(o: ApiOptions = {}) {
     mode: () => call<ModeInfo>('GET', '/mode'),
     quote: (symbol: string) => call<Quote>('GET', `/quote/${seg(symbol)}`),
     bars: (symbol: string, tf: BarsTf = '1d', count = 1) => call<Bars>('GET', `/bars/${seg(symbol)}?tf=${tf}&count=${count}`),
+    searchStocks: (q: string, limit = 20) => call<StockSearch>('GET', `/instruments/search?q=${encodeURIComponent(q)}&limit=${limit}`),
     startRun: (spec: StrategySpec) => call<{ id: string }>('POST', '/runs', spec),
     getRun: (id: string) => call<RunInfo>('GET', `/runs/${seg(id)}`),
     /** confirm is sent only when given; leave it out for a dry run. */

@@ -13,10 +13,12 @@ import { Strategies } from './screens/Strategies'
 import { useApp } from './state/useApp'
 import type { AppProps } from './state/types'
 import { useServer } from './server/useServer'
+import { useRefPrices } from './server/useRefPrices'
 
 export default function App(props: Partial<AppProps> = {}) {
   const app = useApp(props)
   const server = useServer()
+  useRefPrices(server)
 
   return (
     <div style={{ minHeight: '100vh', background: C.bg, padding: '22px 26px 90px' }}>
