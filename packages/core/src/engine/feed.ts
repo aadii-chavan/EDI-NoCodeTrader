@@ -11,6 +11,7 @@ import {
   TIMEFRAME_MINUTES,
 } from './market'
 import { rng } from '../lib/format'
+import { aggregate, sessionBars } from './aggregate'
 
 export interface MarketFeed {
   /**
@@ -35,18 +36,6 @@ function strSeed(s: string): number {
   let h = 2166136261
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
   return h >>> 0
-}
-
-function aggregate(bars: Bar[]): Bar {
-  let h = -Infinity
-  let l = Infinity
-  let v = 0
-  for (const b of bars) {
-    h = Math.max(h, b.h)
-    l = Math.min(l, b.l)
-    v += b.v
-  }
-  return { t: bars[0].t, o: bars[0].o, h, l, c: bars[bars.length - 1].c, v }
 }
 
 /**
@@ -140,16 +129,7 @@ export class FixtureFeed implements MarketFeed {
 
   /** Bars of one day at an intraday timeframe, completed by `atTime`. */
   private dayBars(symbol: string, day: number, minutes: number, atTime: number): Bar[] {
-    const mins = this.minuteBars(symbol, day)
-    const out: Bar[] = []
-    for (let k = 0; k < mins.length; k += minutes) {
-      const group = mins.slice(k, k + minutes)
-      const end = group[0].t + minutes * MINUTE_MS
-      const sessionEnd = day + MARKET_CLOSE_MIN * MINUTE_MS
-      if (Math.min(end, sessionEnd) > atTime) break
-      out.push(minutes === 1 ? group[0] : aggregate(group))
-    }
-    return out
+    return sessionBars(this.minuteBars(symbol, day), day, minutes, atTime)
   }
 
   getBars(symbol: string, timeframe: Timeframe, count: number, atTime: number): Bar[] {

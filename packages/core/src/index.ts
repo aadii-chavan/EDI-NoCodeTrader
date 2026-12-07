@@ -6,6 +6,7 @@
 export * from './engine/types'
 export * from './engine/market'
 export * from './engine/feed'
+export * from './engine/aggregate'
 export * from './engine/indicators'
 export * from './engine/evaluate'
 export * from './engine/sizing'
