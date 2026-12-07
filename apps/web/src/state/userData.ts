@@ -1,7 +1,8 @@
 /**
  * Loading one user's strategies: the per-user store, then shape-checked and
- * status-repaired, or the sample strategies on a first sign-in. App layer
- * (uses the shared feed), but deterministic for a given `now`.
+ * status-repaired. A first sign-in starts empty: nothing is seeded. Sample
+ * strategies seeded by older versions are removed while untouched
+ * (removeUntouchedSamples). App layer, deterministic for a given `now`.
  */
 import {
   SAMPLE_STRATEGIES, MARKET_CLOSE_MIN, MARKET_OPEN_MIN, istDayStart, istParts, istTime, isTradingDay,
@@ -30,14 +31,27 @@ export function completedPaperRun(spec: StrategySpec, now: number, feed: MarketF
   return run.status === 'complete' ? run : null
 }
 
-/** First sign-in: the samples, with real completed paper runs where the sample says paper_complete. */
-export function seedSamples(now: number, feed: MarketFeed = FEED): Strategy[] {
-  return SAMPLE_STRATEGIES.map(sample => {
-    const s: Strategy = { ...structuredClone(sample), createdAt: now, updatedAt: now }
-    if (s.status !== 'paper_complete') return s
-    const paper = completedPaperRun(s.spec, now, feed)
-    return paper ? { ...s, paper } : { ...s, status: 'draft' }
-  })
+/**
+ * Whether `s` is a sample strategy exactly as an older version seeded it:
+ * a sample id, the sample's name and rules, never edited, renamed or moved
+ * through the lifecycle (updatedAt still equals createdAt: every edit,
+ * rename and lifecycle action sets updatedAt), and no live run or Algo-ID.
+ * Anything else is the user's and is kept.
+ */
+export function isUntouchedSample(s: Strategy): boolean {
+  const sample = SAMPLES.get(s.id)
+  if (!sample) return false
+  if (s.name !== sample.name || s.updatedAt !== s.createdAt) return false
+  if (s.live !== null || s.algoId !== null) return false
+  if (s.status !== 'draft' && s.status !== 'paper_complete') return false
+  if (s.status === 'draft' && s.paper !== null) return false
+  return specHash(s.spec) === specHash(sample.spec)
+}
+
+/** Migration: drops untouched seeded samples; returns what is kept and how many went. */
+export function removeUntouchedSamples(list: readonly Strategy[]): { strategies: Strategy[]; removed: number } {
+  const strategies = list.filter(s => !isUntouchedSample(s))
+  return { strategies, removed: list.length - strategies.length }
 }
 
 /** Repairs every status, then makes sure no two strategies share an Algo-ID. */
@@ -109,17 +123,19 @@ export function completeSeededDraft(s: Strategy): Strategy | null {
 export type UserLoad = { strategies: Strategy[]; note: string }
 
 /** One user's strategies at sign-in, with a one-line note when anything had to be repaired. */
-export function loadUserStrategies(email: string, now: number, storage?: StorageLike, feed: MarketFeed = FEED): UserLoad {
+export function loadUserStrategies(email: string, now: number, storage?: StorageLike): UserLoad {
   const r = loadStrategies(email, now, storage)
-  if (r.fresh) return { strategies: seedSamples(now, feed), note: '' }
+  if (r.fresh) return { strategies: [], note: '' }
+  const migrated = removeUntouchedSamples(r.strategies)
   let completed = 0
-  const loaded = r.strategies.map(s => {
+  const loaded = migrated.strategies.map(s => {
     const fixed = completeSeededDraft(s)
     if (fixed) completed++
     return fixed ?? s
   })
   const { strategies, demoted } = reconcileAll(loaded)
   const notes: string[] = []
+  if (migrated.removed) notes.push(`Removed ${migrated.removed} unused example ${plural(migrated.removed, 'strategy', 'strategies')} that an earlier version added.`)
   if (completed) notes.push(`Restored a missing stock or an out-of-range risk on ${completed} sample ${plural(completed, 'draft', 'drafts')}.`)
   if (r.backedUp) {
     notes.push(r.backedUp === 'newer'

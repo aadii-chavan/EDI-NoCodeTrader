@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  INSTRUMENTS, SAMPLE_STRATEGIES, FixtureFeed, MIN_PAPER_DAYS, canActivate, hasVerifiedPaperRun,
-  reconcileStatus, transition, createStrategy, defaultSpec, specHash, parseStrategy, strategySentence, errorsOf, validateSpec,
+  INSTRUMENTS, SAMPLE_STRATEGIES, FixtureFeed, canActivate,
+  reconcileStatus, transition, createStrategy, defaultSpec, parseStrategy, strategySentence, errorsOf, validateSpec,
 } from '@nct/core'
 import type { Strategy } from '@nct/core'
 import { propsFromUrl } from './propsFromUrl'
@@ -12,7 +12,7 @@ import {
   saveStrategies, strategiesKey,
 } from './strategyStore'
 import { makeAlgoId, takenAlgoIds } from './usePaperRunner'
-import { completeSeededDraft, completedPaperRun, loadUserStrategies, reconcileAll, seedSamples } from './userData'
+import { completeSeededDraft, completedPaperRun, isUntouchedSample, loadUserStrategies, reconcileAll, removeUntouchedSamples } from './userData'
 
 const NOW = Date.parse('2026-09-17T12:00:00Z') // Thu 17:30 IST
 const feed = new FixtureFeed(INSTRUMENTS)
@@ -141,33 +141,72 @@ describe('status repair on load', () => {
   it('reports what it repaired in one line', () => {
     const st = memStorage()
     st.setItem(strategiesKey('a@x.com'), stored([{ ...draft(), status: 'live', algoId: 'X' }, {}]))
-    const r = loadUserStrategies('a@x.com', NOW, st, feed)
+    const r = loadUserStrategies('a@x.com', NOW, st)
     expect(r.strategies[0].status).toBe('draft')
     expect(r.note).toMatch(/1 saved strategy was unreadable/)
     expect(r.note).toMatch(/1 strategy was moved back to draft/)
   })
 })
 
-describe('sample strategies', () => {
-  it('are never seeded live, and paper-complete ones carry a genuine completed run', () => {
-    const seeded = seedSamples(NOW, feed)
-    expect(seeded.some(s => s.status === 'live' || s.status === 'paused')).toBe(false)
-    expect(seeded.every(s => s.algoId === null)).toBe(true)
-    const done = seeded.filter(s => s.status === 'paper_complete')
-    expect(done.length).toBe(SAMPLE_STRATEGIES.filter(s => s.status === 'paper_complete').length)
-    for (const s of done) {
-      expect(hasVerifiedPaperRun(s)).toBe(true)
-      expect(s.paper!.tradingDaysCompleted).toBe(MIN_PAPER_DAYS)
-      expect(s.paper!.specHash).toBe(specHash(s.spec))
-      expect(canActivate(s, INSTRUMENTS).ok).toBe(true)
-    }
+/** What older versions seeded on a first sign-in: every sample, paper-complete ones with a real run. */
+const oldSeed = (at = NOW): Strategy[] => SAMPLE_STRATEGIES.map(x => {
+  const s: Strategy = { ...structuredClone(x), createdAt: at, updatedAt: at }
+  return s.status === 'paper_complete' ? { ...s, paper: completedPaperRun(s.spec, at, feed) } : s
+})
+
+const activated = (s: Strategy, at: number): Strategy => {
+  const r = transition(s, { type: 'activate' }, { ...ctx, now: at })
+  if (!r.ok) throw new Error(r.reason)
+  return r.strategy
+}
+
+describe('first sign-in and the sample migration', () => {
+  it('a first sign-in starts empty: nothing is seeded', () => {
+    expect(loadUserStrategies('a@x.com', NOW, memStorage())).toEqual({ strategies: [], note: '' })
   })
 
-  it('are seeded on a first sign-in only', () => {
+  it('removes samples an older version seeded and nobody touched', () => {
     const st = memStorage()
-    expect(loadUserStrategies('a@x.com', NOW, st, feed).strategies).toHaveLength(SAMPLE_STRATEGIES.length)
-    saveStrategies('a@x.com', [], st)
-    expect(loadUserStrategies('a@x.com', NOW, st, feed).strategies).toEqual([])
+    saveStrategies('a@x.com', oldSeed(), st)
+    const r = loadUserStrategies('a@x.com', NOW + 86_400_000, st)
+    expect(r.strategies).toEqual([])
+    expect(r.note).toMatch(new RegExp(`Removed ${SAMPLE_STRATEGIES.length} unused example strategies`))
+  })
+
+  it('never deletes a strategy the user created or edited', () => {
+    const seeded = oldSeed()
+    const byId = (id: string) => seeded.find(s => s.id === id)!
+    const later = NOW + 60_000
+    const tcs = byId('sample-tcs-rsi')
+    const rel = byId('sample-reliance-ma')
+    const kept: Strategy[] = [
+      // Created by the user, even with a sample's exact rules and name.
+      { ...createStrategy({ id: 'mine', name: rel.name, spec: rel.spec, now: NOW }) },
+      // Spec edited (updateSpec sets updatedAt).
+      { ...tcs, spec: { ...tcs.spec, riskCeiling: 4000 }, updatedAt: later },
+      // Edited then changed back: updatedAt still moved, so it is the user's.
+      { ...tcs, id: 'sample-wipro-volume', name: byId('sample-wipro-volume').name, spec: byId('sample-wipro-volume').spec, updatedAt: later },
+      // Renamed only.
+      { ...byId('sample-icici-bands'), name: 'My ICICI idea', updatedAt: later },
+      // Moved through the lifecycle (activated with the real lifecycle: live run and Algo-ID).
+      activated(rel, later),
+    ]
+    for (const s of kept) expect(isUntouchedSample(s), s.id + ' ' + s.name).toBe(false)
+    for (const s of kept) expect(parseStrategy(JSON.parse(JSON.stringify(s))), s.id + ' ' + s.name).not.toBeNull()
+    const st = memStorage()
+    saveStrategies('a@x.com', kept, st)
+    const r = loadUserStrategies('a@x.com', NOW + 86_400_000, st)
+    expect(r.strategies.map(s => s.id).sort(), r.note).toEqual(kept.map(s => s.id).sort())
+    expect(r.note).not.toMatch(/Removed/)
+  })
+
+  it('removes only the untouched ones from a mixed list', () => {
+    const seeded = oldSeed()
+    const edited = { ...seeded[1], name: 'Renamed', updatedAt: NOW + 1 }
+    const own = createStrategy({ id: 'own', now: NOW })
+    const r = removeUntouchedSamples([seeded[0], edited, own, seeded[2], seeded[3]])
+    expect(r.removed).toBe(3)
+    expect(r.strategies).toEqual([edited, own])
   })
 })
 
@@ -284,7 +323,7 @@ describe('seeded drafts are complete', () => {
     const st = memStorage()
     const tcs = asDraft('sample-tcs-rsi')
     st.setItem(strategiesKey('a@x.com'), stored([{ ...tcs, spec: { ...tcs.spec, action: { ...tcs.spec.action, symbol: '' }, riskCeiling: 25009099999 } }]))
-    const r = loadUserStrategies('a@x.com', NOW, st, feed)
+    const r = loadUserStrategies('a@x.com', NOW, st)
     expect(r.strategies[0].spec).toMatchObject({ action: { symbol: 'TCS' }, riskCeiling: 5000 })
     expect(r.note).toMatch(/Restored a missing stock or an out-of-range risk on 1 sample draft\./)
   })
