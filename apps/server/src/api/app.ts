@@ -3,7 +3,7 @@
  * path. Orders go only through OrderManager, which applies every guard.
  *
  *   GET  /health          {ok: true}                                   (no auth)
- *   GET  /mode            {env, dryRun, label}
+ *   GET  /mode            {env, dryRun, label, orders: {target, url, credentials, realSends}}
  *   GET  /quote/:symbol   {symbol, price, marketOpen, at}
  *   GET  /bars/:symbol    ?tf=1m|5m|15m|1h|1d&count=N  -> completed bars
  *   POST /runs            strategy spec -> {id}  (a paper run on real data)
@@ -23,7 +23,7 @@ import {
 } from '@nct/core'
 import type { StrategySpec, Timeframe } from '@nct/core'
 import type { Config } from '../config'
-import { modeLabel } from '../config'
+import { modeLabel, orderTarget } from '../config'
 import { DhanError } from '../dhan/errors'
 import type { Market } from '../market'
 import type { RunService } from '../runs/service'
@@ -76,7 +76,7 @@ export function createApp(deps: AppDeps) {
 
   app.get('/health', c => c.json({ ok: true }))
 
-  app.get('/mode', c => c.json({ env: deps.config.env, dryRun: deps.config.dryRun, label: modeLabel(deps.config) }))
+  app.get('/mode', c => c.json({ env: deps.config.env, dryRun: deps.config.dryRun, label: modeLabel(deps.config), orders: orderTarget(deps.config) }))
 
   /** The listed instrument for a path symbol ("TCS", "hdfc%20bank"), or null. */
   const symbolOf = (raw: string) => findInstrument(normSymbol(raw))?.symbol ?? null

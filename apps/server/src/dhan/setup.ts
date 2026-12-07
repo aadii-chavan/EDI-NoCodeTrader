@@ -8,6 +8,7 @@ import { describeConfig, loadConfig, redact, secretsOf } from '../config'
 import type { Config } from '../config'
 import { CandleStore } from './candles'
 import { DhanClient } from './client'
+import type { FetchLike } from './client'
 import { loadSymbols } from './instruments'
 import type { Resolved } from './instruments'
 
@@ -28,9 +29,10 @@ export const redactingLog = (config: Config, write: (m: string) => void = m => c
 }
 
 /** Dhan client, store and resolver for `config`, or null when its credentials are missing. */
-export function dhanServices(config: Config, log: (m: string) => void): DhanServices | null {
+export function dhanServices(config: Config, log: (m: string) => void, opts: { fetch?: FetchLike } = {}): DhanServices | null {
   if (!config.credentials) return null
-  const client = new DhanClient({ env: config.env, baseUrl: config.baseUrl, credentials: config.credentials, onWarn: log })
+  // Environment, base URL and credentials all come from the same DHAN_ENV choice in config.ts.
+  const client = new DhanClient({ env: config.env, baseUrl: config.baseUrl, credentials: config.credentials, onWarn: log, fetch: opts.fetch })
   const store = new CandleStore(client, config.cacheDir, log)
   const known = new Map<string, Resolved>()
   // One lookup at a time, so concurrent first requests read the master at most once.
@@ -39,7 +41,7 @@ export function dhanServices(config: Config, log: (m: string) => void): DhanServ
     const next = chain.then(async () => {
       const missing = symbols.filter(s => !known.has(s))
       if (missing.length) {
-        const found = await loadSymbols({ cacheDir: config.cacheDir, now: Date.now(), symbols: missing, log })
+        const found = await loadSymbols({ cacheDir: config.cacheDir, now: Date.now(), symbols: missing, log, fetch: opts.fetch })
         for (const [s, r] of found) known.set(s, r)
       }
       return symbols.map(s => known.get(s)!)

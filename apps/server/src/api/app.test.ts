@@ -93,7 +93,14 @@ describe('GET /mode', () => {
     ['live', false, 'LIVE'],
   ] as const)('%s with dryRun=%s is %s', async (env, dryRun, label) => {
     const { req } = setup({ config: { env, dryRun } })
-    expect(await json(req('/mode'))).toEqual({ env, dryRun, label })
+    const body = await json(req('/mode'))
+    expect(body).toMatchObject({ env, dryRun, label })
+    expect(body.orders).toEqual({
+      target: env,
+      url: env === 'live' ? 'https://api.dhan.co/v2/orders' : 'https://sandbox.dhan.co/v2/orders',
+      credentials: env === 'live' ? 'DHAN_CLIENT_ID / DHAN_ACCESS_TOKEN' : 'DHAN_SANDBOX_CLIENT_ID / DHAN_SANDBOX_ACCESS_TOKEN',
+      realSends: dryRun ? 'off (DRY_RUN is not false)' : 'on, only for requests with confirm="PLACE_REAL_ORDER"',
+    })
   })
 })
 
@@ -251,13 +258,24 @@ describe('order routes', async () => {
     expect((await r.req('/orders/missing')).status).toBe(404)
   })
 
-  it('never sends in the sandbox or with DRY_RUN on, even with confirm', async () => {
-    for (const o of [{ env: 'sandbox' as const }, { dryRun: true }]) {
+  it('sends nothing with DRY_RUN on or without confirm, in the sandbox or live', async () => {
+    for (const [o, extra] of [
+      [{ env: 'sandbox' as const, dryRun: true }, { confirm: 'PLACE_REAL_ORDER' }],
+      [{ env: 'sandbox' as const }, {}],
+      [{ dryRun: true }, { confirm: 'PLACE_REAL_ORDER' }],
+    ] as const) {
       const r = withOrders(o)
-      const res = await r.req('/orders', { method: 'POST', body: body({ confirm: 'PLACE_REAL_ORDER' }) })
-      expect((await json(res)).order.outcome).toBe('dry_run')
+      const res = await json(r.req('/orders', { method: 'POST', body: body(extra) }))
+      expect(res.order).toMatchObject({ outcome: 'dry_run', target: o.env ?? 'live' })
       expect(r.broker.calls).toEqual([])
     }
+  })
+
+  it('sends to the sandbox with DRY_RUN=false and confirm', async () => {
+    const r = withOrders({ env: 'sandbox' })
+    const res = await r.req('/orders', { method: 'POST', body: body({ confirm: 'PLACE_REAL_ORDER' }) })
+    expect(res.status).toBe(201)
+    expect((await json(res)).order).toMatchObject({ outcome: 'sent', target: 'sandbox' })
   })
 
   it('kill switch: a new order is rejected (422), a cancel still works', async () => {

@@ -77,11 +77,13 @@ export function describeConfig(c: Config): string {
   const vars = CREDENTIAL_VARS[c.env]
   const lines = [
     `[nct] Dhan environment: ${c.env} (${c.baseUrl})`,
-    `[nct] Dry run: ${c.dryRun ? 'on' : 'off'} · market data only, no order endpoints in this build`,
+    `[nct] Dry run: ${c.dryRun ? 'on' : 'off'}`,
     `[nct] Credentials: ${vars.clientId} ${c.missing.includes(vars.clientId) ? 'MISSING' : 'set'}, ${vars.accessToken} ${c.missing.includes(vars.accessToken) ? 'MISSING' : 'set'}`,
     `[nct] Cache: ${c.cacheDir}`,
   ]
+  const o = orderTarget(c)
   lines.splice(1, 0, `[nct] Mode: ${modeLabel(c)}`)
+  lines.splice(3, 0, `[nct] Orders: target ${o.target.toUpperCase()} ${o.url}; real sends ${o.realSends}`)
   for (const w of c.warnings) lines.push(`[nct] Warning: ${w}`)
   return lines.join('\n')
 }
@@ -107,6 +109,19 @@ export type ModeLabel = 'SIMULATED' | 'LIVE DATA' | 'LIVE'
  */
 export const modeLabel = (c: Pick<Config, 'env' | 'dryRun'>): ModeLabel =>
   c.env === 'sandbox' ? 'SIMULATED' : c.dryRun ? 'LIVE DATA' : 'LIVE'
+
+/**
+ * Where orders go, safe to show: the DHAN_ENV target and its endpoint, and
+ * whether real sends are possible at all (they still need the confirm phrase).
+ */
+export function orderTarget(c: Pick<Config, 'env' | 'dryRun'>) {
+  return {
+    target: c.env,
+    url: `${BASE_URL[c.env]}/orders`,
+    credentials: c.env === 'live' ? 'DHAN_CLIENT_ID / DHAN_ACCESS_TOKEN' : 'DHAN_SANDBOX_CLIENT_ID / DHAN_SANDBOX_ACCESS_TOKEN',
+    realSends: c.dryRun ? 'off (DRY_RUN is not false)' : 'on, only for requests with confirm="PLACE_REAL_ORDER"',
+  }
+}
 
 export type ApiSettings = { token: string; port: number; host: '127.0.0.1' }
 

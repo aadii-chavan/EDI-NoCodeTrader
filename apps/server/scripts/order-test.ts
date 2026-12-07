@@ -8,15 +8,16 @@
  * (on the tick grid, inside the 10% guard and normal circuit bands), prints
  * the result, waits 3 seconds, cancels it and prints the final status.
  *
- * A real order is sent only if DHAN_ENV=live, DRY_RUN=false, --confirm
- * PLACE_REAL_ORDER is given, the kill switch is off, and every guard passes
- * (09:15–15:15 IST on a trading day, value ≤ ₹2,000, ...). Otherwise nothing
+ * An order is sent only if DRY_RUN=false, --confirm PLACE_REAL_ORDER is
+ * given, the kill switch is off, and every guard passes (09:15–15:15 IST on a
+ * trading day, value ≤ ₹2,000, ...). It goes to DHAN_ENV: the sandbox (sandbox
+ * URL and credentials) or live. The cancel step ignores the kill switch. Otherwise nothing
  * is sent: the request it would send is printed with secrets redacted. On a
  * closed market the guards reject the order, so it is safe to run at any time.
  */
 import { parseArgs } from 'node:util'
 import { INSTRUMENTS, findInstrument, normSymbol } from '@nct/core'
-import { modeLabel, redact, secretsOf } from '../src/config'
+import { modeLabel, orderTarget, redact, secretsOf } from '../src/config'
 import { lastPrice, DhanMarket } from '../src/market'
 import { floorToTick } from '../src/orders/guards'
 import { CONFIRM_PHRASE } from '../src/orders/types'
@@ -37,7 +38,8 @@ runMain(async () => {
   const orders = createOrderManager({ config: s.config, dhan: s, market, log: s.log, redact: scrub })
   const show = (label: string, v: unknown) => console.log(`\n${label}:\n${scrub(JSON.stringify(v, null, 2))}`)
 
-  console.log(`\nMode: ${modeLabel(s.config)}; confirm ${values.confirm === CONFIRM_PHRASE ? 'given' : 'not given'}`)
+  const t = orderTarget(s.config)
+  console.log(`\nMode: ${modeLabel(s.config)}; orders target ${t.target.toUpperCase()} ${t.url}; real sends ${t.realSends}; confirm ${values.confirm === CONFIRM_PHRASE ? 'given' : 'not given'}`)
   const last = await lastPrice(market, ins.symbol, Date.now())
   if (last === null) {
     console.log(`No last price for ${ins.symbol}; nothing to do.`)
