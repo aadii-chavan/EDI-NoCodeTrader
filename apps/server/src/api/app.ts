@@ -10,6 +10,9 @@
  *   GET  /runs/:id        status and result summary
  *   POST   /orders        an order intent (+ confirm) -> guarded by OrderManager; dry-run unless every condition holds
  *   GET    /orders/:id    the order (refreshed from the broker if it was really sent)
+ *   POST   /live-runs              {spec, confirm?} -> {id}; 409 while another live run is active
+ *   GET    /live-runs/:id          state, position, fills, targets, history, exit reason
+ *   POST   /live-runs/:id/stop     cancel an unfilled entry, or exit now if holding
  *   DELETE /orders/:id    cancel; ?confirm=PLACE_REAL_ORDER is needed for a real cancel (allowed while the kill switch is on)
  *
  * Every route but /health needs the x-api-token header. Dhan-backed routes
@@ -19,15 +22,17 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import {
-  INSTRUMENTS, errorsOf, findInstrument, isMarketOpen, normConditionSymbols, normSymbol, specOk, validateSpec,
+  INSTRUMENTS, errorsOf, findInstrument, isMarketOpen, normSymbol, validateSpec,
 } from '@nct/core'
-import type { StrategySpec, Timeframe } from '@nct/core'
+import type { Timeframe } from '@nct/core'
 import type { Config } from '../config'
 import { modeLabel, orderTarget } from '../config'
 import { DhanError } from '../dhan/errors'
 import type { Market } from '../market'
 import type { RunService } from '../runs/service'
+import type { LiveRunService } from '../live/service'
 import type { OrderManager } from '../orders/manager'
+import { prepareSpec } from '../specInput'
 import type { RunStore } from '../runs/store'
 import { tokenMatches } from './auth'
 
@@ -39,6 +44,8 @@ export type AppDeps = {
   runs: RunService | null
   /** null when Dhan credentials are missing. */
   orders?: OrderManager | null
+  /** null when Dhan credentials are missing. */
+  live?: LiveRunService | null
   store: RunStore
   now?: () => number
   redact?: (s: string) => string
@@ -115,13 +122,9 @@ export function createApp(deps: AppDeps) {
     } catch {
       return fail(c, 400, 'invalid_json')
     }
-    if (!specOk(body, true)) return fail(c, 400, 'invalid_spec', { message: 'The body is not a complete strategy spec.' })
-    // The same normalisation the web form applies before validating.
-    const spec: StrategySpec = {
-      ...body,
-      conditions: body.conditions.map(normConditionSymbols),
-      action: { ...body.action, symbol: normSymbol(body.action.symbol) },
-    }
+    const prepared = prepareSpec(body)
+    if ('message' in prepared) return fail(c, 400, 'invalid_spec', { message: prepared.message })
+    const spec = prepared.spec
     const issues = errorsOf(validateSpec(spec, INSTRUMENTS))
     if (issues.length) return fail(c, 400, 'invalid_spec', { issues })
     if (!deps.runs) return dhanMissing(c)
@@ -176,6 +179,34 @@ export function createApp(deps: AppDeps) {
       case 'cancelled': return c.json({ order: r.order })
       case 'failed': return fail(c, 502, 'cancel_failed', { message: r.message, order: r.order })
     }
+  })
+
+  const liveMissing = (c: Context) => fail(c, 503, 'live_runs_unavailable', { message: 'Dhan credentials are not set on the server.' })
+
+  app.post('/live-runs', bodyLimit({ maxSize: 64 * 1024, onError: c => fail(c, 413, 'body_too_large') }), async c => {
+    if (!deps.live) return liveMissing(c)
+    let body: unknown
+    try {
+      body = await c.req.json()
+    } catch {
+      return fail(c, 400, 'invalid_json')
+    }
+    const r = await deps.live.start(body)
+    if (r.kind === 'invalid') return fail(c, 400, 'invalid_live_run', { errors: r.errors })
+    if (r.kind === 'conflict') return fail(c, 409, 'live_run_active', { id: r.id, message: 'Another live run is active.' })
+    return c.json({ id: r.id, status: r.run.status, mode: r.run.mode, target: r.run.target, label: r.run.label }, 202)
+  })
+
+  app.get('/live-runs/:id', async c => {
+    if (!deps.live) return liveMissing(c)
+    const r = await deps.live.get(c.req.param('id'))
+    return r ? c.json(r) : fail(c, 404, 'not_found')
+  })
+
+  app.post('/live-runs/:id/stop', async c => {
+    if (!deps.live) return liveMissing(c)
+    const r = await deps.live.stop(c.req.param('id'))
+    return r ? c.json(r) : fail(c, 404, 'not_found')
   })
 
   app.notFound(c => fail(c, 404, 'not_found'))
