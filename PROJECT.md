@@ -21,7 +21,7 @@ real broker API or real authentication yet.
 | Layer | Technology | Version |
 | --- | --- | --- |
 | UI library | React (function components + hooks) | 19.2 |
-| Language | TypeScript (strict, bundler mode) | ~6.0 |
+| Language | TypeScript, bundler mode. `@nct/core` and `apps/server` compile with `strict`; `apps/web` does not (it never has) | ~6.0 |
 | Build tool / dev server | Vite + `@vitejs/plugin-react` | 8.3 / 6.1 |
 | Styling | Inline style objects driven by design tokens (`src/lib/theme.ts`). Tailwind CSS v4 is wired into the build (`@tailwindcss/vite`, `@import` in `index.css`) but no component uses it | 4.3 |
 | Unit tests | Vitest | 5.1 |
@@ -36,15 +36,25 @@ real broker API or real authentication yet.
 
 ```bash
 npm install
-npm run dev      # Vite dev server
-npm run build    # tsc -b && vite build
+npm run dev      # Vite dev server (apps/web)
+npm run build    # tsc -b (all packages) && vite build (apps/web)
 npm run lint     # oxlint
-npm test         # vitest run
+npm test         # vitest run (projects: packages/core, apps/web)
 npm run preview  # serve the production build
+npm run smoke    # engine smoke test in Node (apps/server)
 ```
 
+**Workspace layout:** `packages/core` (`@nct/core`: the pure engine, condition/strategy
+model, validation, lifecycle and pure ledger; a TypeScript source package with no build
+step), `apps/web` (this React app, importing `@nct/core`) and `apps/server` (a skeleton
+that runs the engine in Node). In the tree below, `engine/`, `data/`, `lib/format.ts` and
+the pure `state/` modules (conditions, condEdit, symbols, strategy, strategyValidate,
+strategyShape, lifecycle, features, ledger) live under `packages/core/src/`; everything
+else lives under `apps/web/src/`.
+
 **Build health (verified 7 Dec 2026):** `tsc -b` passes · `oxlint` 0 warnings ·
-`vitest` 215/215 tests pass (12 files) · `vite build` succeeds (JS 427 kB / 124 kB gzip, CSS 9 kB).
+`vitest` 225/225 tests pass (14 files: 117 in core, 108 in web) · `vite build` succeeds
+(JS 430 kB / 126 kB gzip, CSS 9 kB) · `npm run smoke` completes a 3-day run in Node.
 
 ---
 

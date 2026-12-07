@@ -21,11 +21,20 @@ from now (no backfill).
 
 ```bash
 npm install
-npm run dev      # dev server
-npm run build    # typecheck + production build
-npm run lint
-npm test         # Vitest unit tests
+npm run dev      # web dev server (apps/web)
+npm run build    # typecheck every package + production build of the web app
+npm run lint     # oxlint over the whole repo
+npm test         # Vitest: every package's tests (core + web)
+npm run smoke    # runs the engine in Node (apps/server, via tsx)
 ```
+
+The repo is an npm workspace:
+
+| Package | Path | What it is |
+| --- | --- | --- |
+| `@nct/core` | `packages/core` | Pure TypeScript trading core: no React, DOM, storage, clock or randomness. A source package (its `exports` point at `src/index.ts`), so there is no build step |
+| `@nct/web` | `apps/web` | The React app; imports the core from `@nct/core` |
+| `@nct/server` | `apps/server` | Skeleton that proves the core runs in Node (`npm run smoke -w apps/server`) |
 
 ## Entry point
 
@@ -75,26 +84,30 @@ query string instead (see `src/state/propsFromUrl.ts`):
 
 ## Structure
 
+Paths below are inside `apps/web/` unless they say `packages/core/`.
+
 - `src/state/useApp.ts` — all app state and derived view-model. Screens are
   presentational.
-- `src/state/strategy.ts`, `strategyValidate.ts`, `strategyStore.ts`,
-  `strategyShape.ts`, `userData.ts`, `lifecycle.ts` — the strategy model,
+- `packages/core/src/state/strategy.ts`, `strategyValidate.ts`, `strategyShape.ts`,
+  `lifecycle.ts`, and in the web app `strategyStore.ts`, `userData.ts` — the strategy model,
   whole-spec validation, per-user persistence (`nct.strategies:<email>`, checked
   on load, unreadable data kept under a backup key) and the draft → paper run →
   paper complete → live ↔ paused lifecycle.
-- `src/state/ledger.ts`, `useLedger.ts`, `notifications.ts` — the audit ledger
+- `packages/core/src/state/ledger.ts` (pure: drafts, hashing, `verifyChain`, CSV),
+  and in the web app `ledgerStore.ts`, `useLedger.ts`, `notifications.ts` — the audit ledger
   (`nct.ledger:<email>`: append-only, SHA-256 chained, `verifyChain`, CSV
   export) and the notifications derived from it (read state saved in
   `nct.notifs.read:<email>`).
 - `src/state/usePaperRunner.ts` — steps running paper and live runs, and applies
   the offline gap policy.
-- `src/engine/` — pure, deterministic engine: indicators, condition evaluator,
+- `packages/core/src/engine/` — pure, deterministic engine: indicators, condition evaluator,
   market calendar, fixture feed, sizing, costs, pre-trade checks and
   `stepPaperRun` / `buildReport`.
-- `src/data/instruments.ts` — the instrument list (the only source for symbol
-  validation); `src/data/mock.ts` — the sample strategies.
-- `src/lib/format.ts` — the one place for ₹ / number / IST date formatting;
-  `src/engine/market.ts` holds the IST and timeframe constants.
+- `packages/core/src/data/instruments.ts` — the instrument list (the only source for symbol
+  validation); `packages/core/src/data/mock.ts` — the sample strategies.
+- `packages/core/src/lib/format.ts` — ₹ / number formatting used in engine text;
+  `src/lib/uiFormat.ts` — display-only dates, clocks and signed amounts;
+  `packages/core/src/engine/market.ts` holds the IST and timeframe constants.
 - `src/lib/theme.ts` — design tokens (colors, type families).
 - `src/components/ui.tsx` — shared primitives (fields, segmented controls,
   toggles, banner, sentence renderer).
