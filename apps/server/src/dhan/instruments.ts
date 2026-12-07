@@ -218,6 +218,47 @@ export const resolveCoreInstruments = (equities: DhanEquity[]) => resolveSymbols
 
 type SymbolFile = { savedAt: number; symbols: Record<string, Resolved> }
 
+/**
+ * Every NSE cash-equity row (symbol, name, security id, tick), for stock
+ * search. Written whenever the master is downloaded, so search and symbol
+ * resolution share one download. About 2,000 rows, a few hundred KB.
+ */
+type EquitiesFile = { savedAt: number; equities: DhanEquity[] }
+export const equitiesFilePath = (cacheDir: string) => path.join(cacheDir, 'instruments', 'equities.json')
+
+async function writeJsonAtomic(file: string, value: unknown): Promise<void> {
+  await mkdir(path.dirname(file), { recursive: true })
+  const tmp = `${file}.${process.pid}.tmp`
+  await writeFile(tmp, JSON.stringify(value))
+  await rename(tmp, file)
+}
+
+/** Downloads and filters the master (public; no credentials), saving the equity list on the way. */
+async function downloadEquities(opts: { cacheDir: string; now: number; fetch?: FetchLike; log?: (m: string) => void }): Promise<DhanEquity[]> {
+  opts.log?.(`[dhan] reading instrument master ${INSTRUMENT_MASTER_URL}`)
+  const doFetch = opts.fetch ?? ((url, init) => fetch(url, init))
+  const res = await doFetch(INSTRUMENT_MASTER_URL, { signal: AbortSignal.timeout(120_000) })
+  if (!res.ok || !res.body) throw new Error(`Instrument master download failed: HTTP ${res.status}`)
+  const equities = await nseEquitiesFromStream(res.body)
+  if (equities.length === 0) throw new Error('Instrument master has no NSE EQ rows: the file format may have changed.')
+  await writeJsonAtomic(equitiesFilePath(opts.cacheDir), { savedAt: opts.now, equities } satisfies EquitiesFile)
+  return equities
+}
+
+/**
+ * The NSE equity list for search: from <cacheDir>/instruments/equities.json
+ * while it is younger than SYMBOL_CACHE_DAYS, otherwise from the master.
+ */
+export async function loadEquities(opts: { cacheDir: string; now: number; fetch?: FetchLike; log?: (m: string) => void }): Promise<DhanEquity[]> {
+  try {
+    const f = JSON.parse(await readFile(equitiesFilePath(opts.cacheDir), 'utf8')) as EquitiesFile
+    if (Array.isArray(f.equities) && f.equities.length && opts.now - f.savedAt < SYMBOL_CACHE_DAYS * DAY_MS) return f.equities
+  } catch {
+    // No list yet.
+  }
+  return downloadEquities(opts)
+}
+
 export const symbolFilePath = (cacheDir: string) => path.join(cacheDir, 'instruments', 'symbols.json')
 
 /**
@@ -247,12 +288,7 @@ export async function loadSymbols(opts: {
     return new Map(wanted.map(s => [s, cached.symbols[s]]))
   }
 
-  opts.log?.(`[dhan] reading instrument master ${INSTRUMENT_MASTER_URL}`)
-  const doFetch = opts.fetch ?? ((url, init) => fetch(url, init))
-  const res = await doFetch(INSTRUMENT_MASTER_URL, { signal: AbortSignal.timeout(120_000) })
-  if (!res.ok || !res.body) throw new Error(`Instrument master download failed: HTTP ${res.status}`)
-  const equities = await nseEquitiesFromStream(res.body)
-  if (equities.length === 0) throw new Error('Instrument master has no NSE EQ rows: the file format may have changed.')
+  const equities = await downloadEquities(opts)
   const keep = [...new Set([...INSTRUMENTS.map(i => i.symbol), ...wanted])]
   // Resolve what can be resolved for the file; then resolve `wanted` strictly so its errors surface.
   const forFile: Record<string, Resolved> = {}
@@ -264,9 +300,6 @@ export async function loadSymbols(opts: {
     }
   }
   const result = resolveSymbols(wanted, equities)
-  await mkdir(path.dirname(file), { recursive: true })
-  const tmp = `${file}.${process.pid}.tmp`
-  await writeFile(tmp, JSON.stringify({ savedAt: opts.now, symbols: forFile } satisfies SymbolFile, null, 1))
-  await rename(tmp, file)
+  await writeJsonAtomic(file, { savedAt: opts.now, symbols: forFile } satisfies SymbolFile)
   return result
 }

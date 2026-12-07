@@ -14,6 +14,7 @@ import { RunService } from './runs/service'
 import { JsonFileRunStore } from './runs/store'
 import { createOrderManager } from './orders/wiring'
 import { createLiveRunService } from './live/wiring'
+import { equitiesLoader } from './dhan/equitiesLoader'
 
 async function main() {
   const config = loadConfig()
@@ -47,7 +48,9 @@ async function main() {
   const live = dhan && market && orders ? createLiveRunService({ config, dhan, market, orders, log, redact: scrub }) : null
   // Never resume anything automatically: runs left in progress need a person.
   await live?.recover()
-  const app = createApp({ config, apiToken: api.token, market, runs, orders, live, store, redact: scrub, log, logRequests: true })
+  // Stock search reads the public instrument master: it works without Dhan credentials.
+  const equities = equitiesLoader({ cacheDir: config.cacheDir, log })
+  const app = createApp({ config, apiToken: api.token, market, runs, orders, live, equities, store, redact: scrub, log, logRequests: true })
 
   market?.start()
   const server = serve({ fetch: app.fetch, hostname: api.host, port: api.port }, info => {

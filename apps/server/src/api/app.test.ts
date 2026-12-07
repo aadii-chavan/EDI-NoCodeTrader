@@ -296,3 +296,51 @@ describe('order routes', async () => {
     expect((await setup().req('/orders', { method: 'POST', body: body() })).status).toBe(503)
   })
 })
+
+describe('GET /instruments/search', () => {
+  const list = [
+    { tradingSymbol: 'TCS', name: 'TATA CONSULTANCY SERV LT', securityId: 11536, tick: 0.1 },
+    { tradingSymbol: 'TATASTEEL', name: 'TATA STEEL LIMITED', securityId: 3499, tick: 0.01 },
+  ]
+
+  it('needs the API token', async () => {
+    const { req } = setup({ equities: async () => list })
+    expect((await req('/instruments/search?q=tata', {}, null)).status).toBe(401)
+    expect((await req('/instruments/search?q=tata', {}, 'wrong-token')).status).toBe(401)
+  })
+
+  it('returns symbol, name, security id, tick and whether the stock is supported', async () => {
+    const { req } = setup({ equities: async () => list })
+    const res = await req('/instruments/search?q=tata&limit=5')
+    expect(res.status).toBe(200)
+    expect(await json(res)).toEqual({
+      query: 'tata', total: 2,
+      results: [
+        { symbol: 'TATASTEEL', tradingSymbol: 'TATASTEEL', name: 'TATA STEEL LIMITED', securityId: 3499, tick: 0.01, supported: false, reason: expect.stringMatching(/Not supported yet/) },
+        { symbol: 'TCS', tradingSymbol: 'TCS', name: 'TATA CONSULTANCY SERV LT', securityId: 11536, tick: 0.1, supported: true, reason: null },
+      ],
+    })
+  })
+
+  it('validates the query and limit', async () => {
+    const { req } = setup({ equities: async () => list })
+    expect((await req('/instruments/search?q=' + encodeURIComponent('tata;drop'))).status).toBe(400)
+    expect((await req('/instruments/search?q=' + 'a'.repeat(41))).status).toBe(400)
+    for (const l of ['0', '51', '2.5', 'x']) expect((await req(`/instruments/search?q=t&limit=${l}`)).status).toBe(400)
+    expect((await req('/instruments/search')).status).toBe(200)
+  })
+
+  it('503 when not set up, 502 (redacted, logged) when the master cannot be loaded', async () => {
+    expect((await setup().req('/instruments/search?q=t')).status).toBe(503)
+    const logs: string[] = []
+    const { req } = setup({
+      equities: async () => { throw new Error('fetch failed for secret-xyz') },
+      log: m => logs.push(m), redact: s => s.replace('secret-xyz', '***'),
+    })
+    const res = await req('/instruments/search?q=t')
+    expect(res.status).toBe(502)
+    expect(JSON.stringify(await json(res))).not.toContain('secret')
+    expect(logs.join('\n')).toContain('***')
+    expect(logs.join('\n')).not.toContain('secret-xyz')
+  })
+})

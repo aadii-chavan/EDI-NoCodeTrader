@@ -6,6 +6,7 @@
  *   GET  /mode            {env, dryRun, label, orders: {target, url, credentials, realSends}}
  *   GET  /quote/:symbol   {symbol, price, marketOpen, at}
  *   GET  /bars/:symbol    ?tf=1m|5m|15m|1h|1d&count=N  -> completed bars
+ *   GET  /instruments/search ?q=&limit=  NSE equities: symbol, name, security id, tick, supported (+ reason)
  *   POST /runs            strategy spec -> {id}  (a paper run on real data)
  *   GET  /runs/:id        status and result summary
  *   POST   /orders        an order intent (+ confirm) -> guarded by OrderManager; dry-run unless every condition holds
@@ -32,6 +33,8 @@ import { DhanError } from '../dhan/errors'
 import type { Market } from '../market'
 import type { RunService } from '../runs/service'
 import type { LiveRunService } from '../live/service'
+import type { DhanEquity } from '../dhan/instruments'
+import { SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT, SEARCH_MAX_QUERY, SEARCH_QUERY, searchEquities } from '../dhan/search'
 import type { OrderManager } from '../orders/manager'
 import { prepareSpec } from '../specInput'
 import type { RunStore } from '../runs/store'
@@ -47,6 +50,8 @@ export type AppDeps = {
   orders?: OrderManager | null
   /** null when Dhan credentials are missing. */
   live?: LiveRunService | null
+  /** The NSE equity list for stock search (public instrument master; no credentials). */
+  equities?: (() => Promise<DhanEquity[]>) | null
   store: RunStore
   now?: () => number
   redact?: (s: string) => string
@@ -98,6 +103,27 @@ export function createApp(deps: AppDeps) {
     if (!deps.market) return dhanMissing(c)
     const price = await deps.market.quote(symbol, at)
     return c.json({ symbol, price, marketOpen: true, at })
+  })
+
+  app.get('/instruments/search', async c => {
+    const q = c.req.query('q') ?? ''
+    if (q.length > SEARCH_MAX_QUERY || !SEARCH_QUERY.test(q)) {
+      return fail(c, 400, 'invalid_query', { message: `q: up to ${SEARCH_MAX_QUERY} letters, digits, spaces, & . or -.` })
+    }
+    const rawLimit = c.req.query('limit')
+    const limit = rawLimit === undefined ? SEARCH_DEFAULT_LIMIT : Number(rawLimit)
+    if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_MAX_LIMIT) {
+      return fail(c, 400, 'invalid_limit', { message: `limit must be a whole number from 1 to ${SEARCH_MAX_LIMIT}.` })
+    }
+    if (!deps.equities) return fail(c, 503, 'instruments_unavailable', { message: 'Stock search is not set up on the server.' })
+    let equities: DhanEquity[]
+    try {
+      equities = await deps.equities()
+    } catch (e) {
+      log(redact(`[api] stock list unavailable: ${(e as Error)?.message ?? e}`))
+      return fail(c, 502, 'instruments_unavailable', { message: 'The instrument master could not be loaded. Try again shortly.' })
+    }
+    return c.json({ query: q, ...searchEquities(equities, q, limit) })
   })
 
   app.get('/bars/:symbol', async c => {
