@@ -9,9 +9,6 @@ const MONTHS: Record<string, number> = {
   '1 year': 12,
 }
 
-/** Last session in the sample data; backtest periods end here. */
-const PERIOD_END = new Date(2026, 8, 12)
-
 /**
  * Deterministic sample backtest. Seeded from range + risk + a hash of the
  * conditions' canonical JSON, so the same strategy always produces the same
@@ -21,8 +18,7 @@ const PERIOD_END = new Date(2026, 8, 12)
 export function makeBacktest(range: string, s: AppState): Backtest {
   const months = MONTHS[range] ?? 3
   const risk = s.risk || 5000
-  const immediate = s.entryMode === 'immediate'
-  const condSeed = immediate ? 0 : hashConditions(s.conds.map(d => d.cond), s.joins)
+  const condSeed = hashConditions(s.conds.map(d => d.cond), s.joins)
   const r = rng(months * 977 + risk + condSeed)
   const n = Math.max(8, Math.round(months * 7 + r() * 5))
   const winRate = 52 + Math.round(r() * 15)
@@ -67,20 +63,14 @@ export function makeBacktest(range: string, s: AppState): Backtest {
       date: d,
       pre: s.side === 'BUY' ? 'Bought' : 'Sold',
       sym,
-      mid: immediate ? 'and closed for' : 'on trigger · closed for',
+      mid: 'on trigger · closed for',
       pnl: (amt >= 0 ? '+' : '') + inr(amt),
       win: amt >= 0,
       loss: amt < 0,
     }
   })
 
-  const start = new Date(PERIOD_END)
-  start.setMonth(start.getMonth() - months)
-
   return {
-    openedAt: immediate
-      ? start.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-      : null,
     curve,
     area: '0,190 ' + curve + ' 640,190',
     lossX: xy[worstIdx][0].toFixed(1),

@@ -48,8 +48,6 @@ export type BtTrade = {
 }
 export type Backtest = {
   curve: string; area: string
-  /** Set for immediate-entry strategies, which open at the start of the period. */
-  openedAt: string | null
   lossX: string; lossY: string
   trades: BtTrade[]
   stats: BtStat[]
@@ -86,8 +84,6 @@ export type AppState = {
   disconnect: 'idle' | 'asking'
   deleteText: string
   allPaused: boolean
-  /** 'immediate' skips the entry conditions and trades as soon as it is activated. */
-  entryMode: 'condition' | 'immediate'
   conds: CondDraft[]
   joins: Join[]
   suggest: { i: number; field: 1 | 2 } | null

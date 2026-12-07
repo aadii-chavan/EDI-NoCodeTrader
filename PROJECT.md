@@ -193,7 +193,6 @@ uses a seeded Lehmer PRNG, so the same inputs always render the same picture.
 - "All strategies" back link
 - **Strategy name** (optional; defaults to `<SYMBOL> strategy`; naming doesn't invalidate the backtest)
 - **Step 1: When this happens (entry)**
-  - **Entry mode**: "Wait for a condition" or "Enter immediately on activation"
   - Up to **3 conditions** joined with **AND / OR**
   - Each condition = **left operand · comparator · right operand** on a **timeframe**
     (1 min, 5 min, 15 min, 1 hour, Daily)
@@ -382,6 +381,10 @@ fixes. See section 8.
 
 **Live Monitor**
 - The horizontal strategy tab strip is replaced by a dropdown picker
+
+**Strategy Builder**
+- Removed the "Enter immediately on activation" entry mode; every strategy enters on its
+  conditions (the entry-mode switch and the backtest's "position opened at" line are gone)
 
 **Layout & accessibility**
 - Builder, Monitor, Action and Exit-rule layouts adapt to narrow screens (no horizontal overflow
