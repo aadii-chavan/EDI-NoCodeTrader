@@ -32,3 +32,6 @@ dist-ssr
 .claude/settings.json
 .cursorignore
 .cursorrules
+
+# Dhan data cache (apps/server)
+.cache
