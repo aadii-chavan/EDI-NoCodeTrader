@@ -1,6 +1,6 @@
 /** Loading and saving one user's audit ledger in localStorage. */
-import { EMPTY_LEDGER, LEDGER_VERSION } from './ledger'
-import type { LedgerEntry, LedgerState, RunCursor } from './ledger'
+import { EMPTY_LEDGER, LEDGER_VERSION } from '@nct/core'
+import type { LedgerEntry, LedgerState, RunCursor } from '@nct/core'
 import { ledgerBackupKey, ledgerKey, storageOf } from './strategyStore'
 import type { StorageLike } from './strategyStore'
 

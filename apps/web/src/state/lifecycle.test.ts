@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { INSTRUMENTS } from '../data/instruments'
-import { FixtureFeed } from '../engine/feed'
-import { MINUTE_MS, nextMarketOpen } from '../engine/market'
-import { canActivate, isLocked, transition } from './lifecycle'
-import type { LifecycleAction } from './lifecycle'
-import { createStrategy, defaultSpec, specHash, updateSpec } from './strategy'
-import type { Strategy } from './strategy'
+import {
+  INSTRUMENTS, FixtureFeed, MINUTE_MS, nextMarketOpen, canActivate, isLocked, transition,
+  createStrategy, defaultSpec, specHash, updateSpec,
+} from '@nct/core'
+import type { LifecycleAction, Strategy } from '@nct/core'
 import { formFromSpec, specFromForm } from './strategyForm'
 import { advanceClock, readPaperSpeed } from './paperClock'
 import { advanceRuns } from './usePaperRunner'

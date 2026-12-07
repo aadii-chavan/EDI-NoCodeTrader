@@ -1,6 +1,4 @@
-import type { CondDraft } from './condEdit'
-import type { Join, SentencePart } from './conditions'
-import type { Strategy } from './strategy'
+import type { CondDraft, Join, SentencePart, Strategy } from '@nct/core'
 
 export type { CondDraft }
 

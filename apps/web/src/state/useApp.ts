@@ -1,38 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { INSTRUMENTS } from '../data/instruments'
-import { inr, priceOf, rupees, numIN } from '../lib/format'
+import {
+  INSTRUMENTS, inr, priceOf, rupees, numIN, isMarketOpen, istDayStart, nextMarketOpen, buildReport,
+  requiredDays, COMPARATOR_HINT, INDICATORS, TIMEFRAMES, comparatorSpec, defaultCondition,
+  indicatorSpec, rightIndicatorsFor, valueKindOf, comparatorOptions, draftIssues, draftOf, fieldText,
+  pickCompare, pickComparator, pickLeft, pickLine, pickRight, pickTimeframe, setNumber, setSymbol,
+  canActivate, canGoLive, canStartPaper, isLocked, transition, createStrategy, defaultSpec,
+  displayName, renameStrategy, specHash, strategySentence, updateSpec, errorsOf, validateSpec,
+  warningsOf, EXECUTED_TYPES, ledgerCsv, orderRef,
+} from '@nct/core'
+import type {
+  PaperEvent, PaperRun, Comparator, Join, Operand, Timeframe, LifecycleAction, Strategy, LedgerEntry,
+  LedgerType,
+} from '@nct/core'
 import { istClock, istDate } from '../lib/uiFormat'
 import { clearSession, hasBrokerAccess, loadSession, nameFromEmail, saveSession } from '../lib/session'
 import type { Session } from '../lib/session'
-import { isMarketOpen, istDayStart, nextMarketOpen } from '../engine/market'
-import { buildReport, requiredDays } from '../engine/paper'
-import type { PaperEvent, PaperRun } from '../engine/types'
-import {
-  COMPARATOR_HINT, INDICATORS, TIMEFRAMES, comparatorSpec, defaultCondition, indicatorSpec,
-  rightIndicatorsFor, valueKindOf,
-} from './conditions'
-import type { Comparator, Join, Operand, Timeframe } from './conditions'
-import {
-  comparatorOptions, draftIssues, draftOf, fieldText, pickCompare, pickComparator, pickLeft,
-  pickLine, pickRight, pickTimeframe, setNumber, setSymbol,
-} from './condEdit'
-import { canActivate, canGoLive, canStartPaper, isLocked, transition } from './lifecycle'
-import type { LifecycleAction } from './lifecycle'
-import { createStrategy, defaultSpec, displayName, renameStrategy, specHash, strategySentence, updateSpec } from './strategy'
-import type { Strategy } from './strategy'
 import {
   loadNotifReadAt, moveUserData, normEmail, removeUserData, saveNotifReadAt, saveStrategies,
 } from './strategyStore'
 import { loadUserStrategies } from './userData'
 import type { UserLoad } from './userData'
-import { errorsOf, validateSpec, warningsOf } from './strategyValidate'
 import { FORM_DAYS, formFromSpec, parseRupees, specFromForm } from './strategyForm'
 import { readPaperSpeed } from './paperClock'
 import { FEED, lifecycleCtx, usePaperRunner } from './usePaperRunner'
 import { useLedger } from './useLedger'
 import { notificationsFrom } from './notifications'
-import { EXECUTED_TYPES, ledgerCsv, orderRef } from './ledger'
-import type { LedgerEntry, LedgerType } from './ledger'
 import { SCREEN_LABEL, guardRoute, hashToRoute, routeToHash, startRoute, titleFor } from './route'
 import type { Route } from './route'
 import type { AppProps, AppState, CondDraft, Pill, Screen } from './types'

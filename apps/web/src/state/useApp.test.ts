@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { createStrategy } from './strategy'
+import { createStrategy, fmtValue, DAY_MS, IST_OFFSET_MS, TIMEFRAME_MINUTES } from '@nct/core'
 import type { AppState } from './types'
 import { decisionOf, initialState, routeOf, sessionOf, withRoute } from './useApp'
 import { propsFromUrl } from './propsFromUrl'
-import { fmtValue } from '../lib/format'
 import { istClock, istDate, signedRupees } from '../lib/uiFormat'
-import { DAY_MS, IST_OFFSET_MS, TIMEFRAME_MINUTES } from '../engine/market'
 
 const NOW = Date.parse('2026-09-14T06:00:00Z')
 const session = { name: 'Ana', email: 'ana@x.com', broker: 'Upstox', connectedAt: NOW - 60_000 }

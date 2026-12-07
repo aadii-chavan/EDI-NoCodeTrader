@@ -2,10 +2,8 @@
  * The builder edits a form (text inputs may be half-typed); the strategy
  * stores a StrategySpec. These two pure functions convert between them.
  */
-import { draftOf } from './condEdit'
-import { normConditionSymbols, normSymbol } from './symbols'
-import type { Join } from './conditions'
-import type { StrategySpec } from './strategy'
+import { draftOf, normConditionSymbols, normSymbol } from '@nct/core'
+import type { Join, StrategySpec } from '@nct/core'
 import type { CondDraft, SizingMode } from './types'
 
 export const FORM_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const

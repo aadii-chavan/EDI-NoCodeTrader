@@ -3,7 +3,7 @@
  * to hear about (fills, exits, rejections, gaps, pauses, completed paper
  * runs, activations). Nothing is made up; signals alone are not notified.
  */
-import type { LedgerEntry, LedgerType } from './ledger'
+import type { LedgerEntry, LedgerType } from '@nct/core'
 import type { Screen } from './types'
 
 export type Notification = {

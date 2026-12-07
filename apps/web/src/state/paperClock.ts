@@ -3,7 +3,7 @@
  * In development, ?paperSpeed=N runs simulated time N times faster and skips
  * closed-market periods, so a full 3-day paper run can be watched in minutes.
  */
-import { isMarketOpen, nextMarketOpen } from '../engine/market'
+import { isMarketOpen, nextMarketOpen } from '@nct/core'
 
 /** Reads ?paperSpeed=N (dev builds only). 1 = real time. */
 export function readPaperSpeed(search: string, dev: boolean): number {

@@ -8,16 +8,11 @@
  */
 import { useEffect, useRef } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
-import { INSTRUMENTS } from '../data/instruments'
-import { SESSION_FIXTURE } from '../engine/compliance'
-import { FixtureFeed } from '../engine/feed'
-import type { MarketFeed } from '../engine/feed'
-import { applyGap, missesMarketTime, stepPaperRun } from '../engine/paper'
-import type { PaperRun } from '../engine/types'
-import { transition } from './lifecycle'
-import type { LifecycleContext } from './lifecycle'
+import {
+  INSTRUMENTS, SESSION_FIXTURE, FixtureFeed, applyGap, missesMarketTime, stepPaperRun, transition,
+} from '@nct/core'
+import type { MarketFeed, PaperRun, LifecycleContext, Strategy } from '@nct/core'
 import { advanceClock, readPaperSpeed } from './paperClock'
-import type { Strategy } from './strategy'
 import type { AppState } from './types'
 
 export const RUNNER_MS = 1000

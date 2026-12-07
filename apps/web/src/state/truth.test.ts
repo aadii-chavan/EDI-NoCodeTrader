@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { EMPTY_LEDGER, appendToLedger } from './ledger'
-import type { LedgerDraft } from './ledger'
+import { EMPTY_LEDGER, appendToLedger, createStrategy, specHash, strategySentence, createPaperRun } from '@nct/core'
+import type { LedgerDraft } from '@nct/core'
 import { NOTIFY_LIMIT, notificationsFrom } from './notifications'
-import { createStrategy, specHash, strategySentence } from './strategy'
-import { createPaperRun } from '../engine/paper'
 import { outdatedPaper, statusLabelOf } from './useApp'
 
 const T = Date.parse('2026-09-14T05:00:00Z')

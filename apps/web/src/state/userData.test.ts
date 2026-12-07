@@ -1,15 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { INSTRUMENTS } from '../data/instruments'
-import { SAMPLE_STRATEGIES } from '../data/mock'
-import { FixtureFeed } from '../engine/feed'
-import { MIN_PAPER_DAYS } from '../engine/paper'
-import { canActivate, hasVerifiedPaperRun, reconcileStatus, transition } from './lifecycle'
+import {
+  INSTRUMENTS, SAMPLE_STRATEGIES, FixtureFeed, MIN_PAPER_DAYS, canActivate, hasVerifiedPaperRun,
+  reconcileStatus, transition, createStrategy, defaultSpec, specHash, parseStrategy,
+} from '@nct/core'
+import type { Strategy } from '@nct/core'
 import { propsFromUrl } from './propsFromUrl'
 import { startRoute } from './route'
 import type { Route } from './route'
-import { createStrategy, defaultSpec, specHash } from './strategy'
-import type { Strategy } from './strategy'
-import { parseStrategy } from './strategyShape'
 import {
   LEGACY_KEY, loadNotifReadAt, notifReadKey, saveNotifReadAt, STORE_VERSION, backupKey, ledgerKey, loadStrategies, moveUserData, removeUserData,
   saveStrategies, strategiesKey,

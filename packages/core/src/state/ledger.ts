@@ -178,7 +178,8 @@ export function collectDrafts(
 
 /* ── hashing (async: crypto.subtle) ── */
 
-type Subtle = Pick<SubtleCrypto, 'digest'>
+/** The Web Crypto digest API, typed from the global so it works with the DOM lib (web) and @types/node (core, server). */
+type Subtle = Pick<typeof globalThis.crypto.subtle, 'digest'>
 export const subtleOf = (): Subtle | null => globalThis.crypto?.subtle ?? null
 
 async function sha256Hex(text: string, subtle: Subtle): Promise<string> {

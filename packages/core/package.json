@@ -1,0 +1,14 @@
+{
+  "name": "@nct/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure trading core: condition model, engine, lifecycle and ledger. Source package (no build step).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -b"
+  }
+}

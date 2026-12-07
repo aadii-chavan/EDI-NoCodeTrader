@@ -1,16 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { INSTRUMENTS } from '../data/instruments'
-import { SAMPLE_STRATEGIES } from '../data/mock'
 import {
-  createStrategy, defaultSpec, displayName, duplicateStrategy, removeStrategy, renameStrategy,
-  specHash, strategySentence, updateSpec,
-} from './strategy'
-import type { Strategy, StrategySpec } from './strategy'
-import { validateSpec } from './strategyValidate'
-import { draftOf, setSymbol } from './condEdit'
+  INSTRUMENTS, SAMPLE_STRATEGIES, createStrategy, defaultSpec, displayName, duplicateStrategy,
+  removeStrategy, renameStrategy, specHash, strategySentence, updateSpec, validateSpec, draftOf,
+  setSymbol, parseStrategy, numIN, rupees,
+} from '@nct/core'
+import type { Strategy, StrategySpec } from '@nct/core'
 import { formFromSpec, parseRupees, specFromForm } from './strategyForm'
-import { parseStrategy } from './strategyShape'
-import { numIN, rupees } from '../lib/format'
 
 const T0 = 1_000
 const draft = (over: Partial<Strategy> = {}): Strategy => ({ ...createStrategy({ id: 's1', now: T0 }), ...over })

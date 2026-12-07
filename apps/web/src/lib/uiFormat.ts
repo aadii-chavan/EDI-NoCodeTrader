@@ -1,6 +1,5 @@
 /** Display-only formatting for the web app (dates, clocks, signed amounts). */
-import { IST_TIME_ZONE, istParts } from '../engine/market'
-import { numIN } from './format'
+import { IST_TIME_ZONE, istParts, numIN } from '@nct/core'
 
 /** Signed ₹ with up to 2 decimals: -1234.5 -> "−₹1,234.5". */
 export const signedRupees = (n: number) => (n < 0 ? '−' : '') + '₹' + numIN(Math.abs(n), 0, 2)

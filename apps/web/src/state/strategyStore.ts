@@ -8,8 +8,8 @@
  * Stored data is never silently destroyed: data that can't be read, or that a
  * newer version wrote, is copied to a backup key before the user starts empty.
  */
-import type { Strategy } from './strategy'
-import { parseStrategy } from './strategyShape'
+import { parseStrategy } from '@nct/core'
+import type { Strategy } from '@nct/core'
 
 export const STORE_VERSION = 1
 /** The old single, shared key. Migrated once into the first user who signs in, then deleted. */

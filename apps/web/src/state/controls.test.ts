@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { INSTRUMENTS } from '../data/instruments'
-import { FixtureFeed } from '../engine/feed'
-import { MINUTE_MS } from '../engine/market'
-import { createPaperRun, missesMarketTime } from '../engine/paper'
-import type { PaperPosition, PaperRun } from '../engine/types'
+import {
+  INSTRUMENTS, FixtureFeed, MINUTE_MS, createPaperRun, missesMarketTime, transition, createStrategy,
+  specHash,
+} from '@nct/core'
+import type { PaperPosition, PaperRun, Strategy } from '@nct/core'
 import { hasBrokerAccess } from '../lib/session'
-import { transition } from './lifecycle'
-import { createStrategy, specHash } from './strategy'
-import type { Strategy } from './strategy'
 import type { AppState } from './types'
 import { pauseAllLive } from './useApp'
 import { GAP_MS, advanceRuns } from './usePaperRunner'

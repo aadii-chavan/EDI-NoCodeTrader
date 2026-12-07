@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { INSTRUMENTS } from '../data/instruments'
-import { FixtureFeed } from '../engine/feed'
-import { EMPTY_LEDGER, collectDrafts } from './ledger'
-import { canGoLive, reconcileStatus, transition } from './lifecycle'
-import { REAL_TRADING } from './features'
-import { createStrategy } from './strategy'
-import type { Strategy } from './strategy'
-import { parseStrategy } from './strategyShape'
+import {
+  INSTRUMENTS, FixtureFeed, EMPTY_LEDGER, collectDrafts, canGoLive, reconcileStatus, transition,
+  REAL_TRADING, createStrategy, parseStrategy,
+} from '@nct/core'
+import type { Strategy } from '@nct/core'
 import { brokerReadyOf } from './useApp'
 import { completedPaperRun } from './userData'
 

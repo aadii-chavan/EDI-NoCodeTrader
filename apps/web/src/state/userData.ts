@@ -3,16 +3,11 @@
  * status-repaired, or the sample strategies on a first sign-in. App layer
  * (uses the shared feed), but deterministic for a given `now`.
  */
-import { SAMPLE_STRATEGIES } from '../data/mock'
-import type { MarketFeed } from '../engine/feed'
 import {
-  MARKET_CLOSE_MIN, MARKET_OPEN_MIN, istDayStart, istParts, istTime, isTradingDay, previousTradingDay,
-} from '../engine/market'
-import { MIN_PAPER_DAYS, createPaperRun, stepPaperRun } from '../engine/paper'
-import type { PaperRun } from '../engine/types'
-import { reconcileStatus } from './lifecycle'
-import { specHash } from './strategy'
-import type { Strategy, StrategySpec } from './strategy'
+  SAMPLE_STRATEGIES, MARKET_CLOSE_MIN, MARKET_OPEN_MIN, istDayStart, istParts, istTime, isTradingDay,
+  previousTradingDay, MIN_PAPER_DAYS, createPaperRun, stepPaperRun, reconcileStatus, specHash,
+} from '@nct/core'
+import type { MarketFeed, PaperRun, Strategy, StrategySpec } from '@nct/core'
 import { loadStrategies } from './strategyStore'
 import type { StorageLike } from './strategyStore'
 import { FEED, makeAlgoId } from './usePaperRunner'
