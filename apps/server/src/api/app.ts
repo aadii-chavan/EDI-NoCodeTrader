@@ -10,7 +10,7 @@
  *   GET  /runs/:id        status and result summary
  *   POST   /orders        an order intent (+ confirm) -> guarded by OrderManager; dry-run unless every condition holds
  *   GET    /orders/:id    the order (refreshed from the broker if it was really sent)
- *   DELETE /orders/:id    cancel; ?confirm=PLACE_REAL_ORDER is needed for a real cancel
+ *   DELETE /orders/:id    cancel; ?confirm=PLACE_REAL_ORDER is needed for a real cancel (allowed while the kill switch is on)
  *
  * Every route but /health needs the x-api-token header. Dhan-backed routes
  * answer 503 when Dhan credentials aren't configured.
@@ -57,7 +57,7 @@ export function createApp(deps: AppDeps) {
   const log = deps.log ?? (() => undefined)
   const app = new Hono()
 
-  const fail = (c: Context, status: 400 | 401 | 403 | 404 | 409 | 413 | 422 | 500 | 502 | 503, error: string, extra: Record<string, unknown> = {}) =>
+  const fail = (c: Context, status: 400 | 401 | 404 | 409 | 413 | 422 | 500 | 502 | 503, error: string, extra: Record<string, unknown> = {}) =>
     c.json({ error, ...extra }, status)
 
   if (deps.logRequests) {
@@ -171,7 +171,6 @@ export function createApp(deps: AppDeps) {
     const r = await deps.orders.cancel(c.req.param('id'), c.req.query('confirm') ?? null)
     switch (r.kind) {
       case 'not_found': return fail(c, 404, 'not_found')
-      case 'kill_switch': return fail(c, 403, 'kill_switch', { message: r.message })
       case 'not_cancellable': return fail(c, 409, 'not_cancellable', { message: r.message, order: r.order })
       case 'dry_run': return c.json({ dryRun: true, reasons: r.reasons, wouldSend: r.wouldSend, order: r.order })
       case 'cancelled': return c.json({ order: r.order })

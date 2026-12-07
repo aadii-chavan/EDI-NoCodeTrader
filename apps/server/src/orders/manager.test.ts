@@ -167,22 +167,40 @@ describe('OrderManager', () => {
     expect(h.broker.calls).toEqual([])
   })
 
-  it('kill switch rejects everything: place, cancel and status refresh', async () => {
+  it('kill switch (NCT_KILL=1 or the file) rejects new orders, and nothing is sent', async () => {
     const h = harness()
-    const sent = await h.mgr.place({ ...intent({ correlationId: 'k1' }), ...REAL })
-    expect(sent.kind === 'done' && sent.order.outcome).toBe('sent')
-
     h.vars.NCT_KILL = '1'
     const r = await h.mgr.place({ ...intent(), ...REAL })
-    expect(r.kind === 'done' && r.order.reasons[0].guard).toBe('kill_switch')
-    expect((await h.mgr.cancel('k1', 'PLACE_REAL_ORDER')).kind).toBe('kill_switch')
-    expect((await h.mgr.get('k1'))?.status).toBe('PENDING')
+    expect(r.kind === 'done' && r.order).toMatchObject({ outcome: 'rejected', reasons: [{ guard: 'kill_switch' }] })
 
     delete h.vars.NCT_KILL
     h.setKillFile(true)
     const r2 = await h.mgr.place({ ...intent(), ...REAL })
     expect(r2.kind === 'done' && r2.order.reasons[0].message).toMatch(/KILL exists/)
-    expect(h.broker.calls.map(c => c.op)).toEqual(['place'])
+    expect(h.broker.calls).toEqual([])
+  })
+
+  it('a cancel succeeds while the kill switch is on, outside the order window too', async () => {
+    const h = harness()
+    await h.mgr.place({ ...intent({ correlationId: 'k1' }), ...REAL })
+    await h.mgr.place({ ...intent({ correlationId: 'k2' }) }) // dry run
+    h.vars.NCT_KILL = '1'
+    h.setKillFile(true)
+    h.setNow(at(15, 25)) // after 15:15
+    expect(await h.mgr.cancel('k1', 'PLACE_REAL_ORDER')).toMatchObject({ kind: 'cancelled', order: { status: 'CANCELLED' } })
+    expect(await h.mgr.cancel('k2', null)).toMatchObject({ kind: 'cancelled', order: { status: 'DRY_RUN_CANCELLED' } })
+    expect((await h.mgr.get('k1'))?.status).toBe('CANCELLED')
+    expect(h.broker.calls.map(c => c.op)).toEqual(['place', 'cancel', 'get']) // reading status is allowed too
+  })
+
+  it('checks the kill switch again right before a real send', async () => {
+    const h = harness()
+    let reads = 0
+    // The switch flips on between the first check and the send.
+    Object.defineProperty(h.vars, 'NCT_KILL', { get: () => (++reads > 1 ? '1' : undefined), enumerable: true, configurable: true })
+    const r = await h.mgr.place({ ...intent(), ...REAL })
+    expect(r.kind === 'done' && r.order).toMatchObject({ outcome: 'rejected', reasons: [{ guard: 'kill_switch' }] })
+    expect(h.broker.calls).toEqual([])
   })
 
   it('never sends the same correlationId twice (sequential, concurrent, any case)', async () => {

@@ -4,7 +4,7 @@
  *
  *   1. Shape:        side, listed symbol, whole quantity, positive price, INTRADAY, DAY, correlationId
  *   2. Idempotency:  a correlationId seen before returns its stored record; it is never sent again
- *   3. Kill switch:  /etc/nct/KILL exists or NCT_KILL=1 -> reject everything
+ *   3. Kill switch:  /etc/nct/KILL exists or NCT_KILL=1 -> reject new orders (cancels stay allowed)
  *   4. Guards:       LIMIT only; quantity ≤ 1; value ≤ ₹2,000; 09:15–15:15 IST on trading days;
  *                    limit within 10% of the last price; on the tick grid
  *   5. Real send:    only if DHAN_ENV=live AND DRY_RUN=false AND confirm="PLACE_REAL_ORDER";
@@ -27,7 +27,6 @@ export type PlaceResult =
 
 export type CancelResult =
   | { kind: 'not_found' }
-  | { kind: 'kill_switch'; message: string }
   | { kind: 'not_cancellable'; order: OrderRecord; message: string }
   | { kind: 'dry_run'; order: OrderRecord; wouldSend: WouldSend; reasons: string[] }
   | { kind: 'cancelled'; order: OrderRecord }
@@ -159,10 +158,10 @@ export class OrderManager {
     }
   }
 
-  /** The stored order, refreshed from the broker when it was really sent (and the kill switch is off). */
+  /** The stored order, refreshed from the broker when it was really sent. Reading is never blocked by the kill switch. */
   async get(id: string): Promise<OrderRecord | null> {
     const order = await this.o.store.get(id)
-    if (!order || order.outcome !== 'sent' || !order.brokerOrderId || this.killed()) return order
+    if (!order || order.outcome !== 'sent' || !order.brokerOrderId) return order
     try {
       const b = await this.o.broker.getOrder(order.brokerOrderId)
       if (b.status === order.status) return order
@@ -176,18 +175,13 @@ export class OrderManager {
   /**
    * Cancels an order. A dry-run order is cancelled locally. A real one is
    * cancelled at the broker only under the same real-send conditions as
-   * placing; otherwise the DELETE it would send is logged. The kill switch
-   * blocks this too ("reject everything"). There is no time window for
-   * cancelling, since a cancel only reduces exposure.
+   * placing; otherwise the DELETE it would send is logged. Cancels are exempt
+   * from the kill switch and have no time window: a cancel only reduces
+   * exposure, and it must work while trading is halted.
    */
   async cancel(id: string, confirm: string | null): Promise<CancelResult> {
     const order = await this.o.store.get(id)
     if (!order) return { kind: 'not_found' }
-    const kill = this.killed()
-    if (kill) {
-      this.log(`[orders] ${id}: cancel rejected: ${kill}`)
-      return { kind: 'kill_switch', message: kill }
-    }
     if (order.outcome === 'dry_run') {
       if (order.status === 'DRY_RUN_CANCELLED') return { kind: 'cancelled', order }
       return { kind: 'cancelled', order: await this.save({ ...order, status: 'DRY_RUN_CANCELLED' }, 'dry-run order cancelled (nothing sent)') }

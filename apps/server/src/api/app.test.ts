@@ -260,12 +260,18 @@ describe('order routes', async () => {
     }
   })
 
-  it('kill switch: 422 on place, 403 on cancel', async () => {
-    const r = withOrders({ vars: { NCT_KILL: '1' } })
+  it('kill switch: a new order is rejected (422), a cancel still works', async () => {
+    const vars: Record<string, string> = {}
+    const r = withOrders({ vars })
+    await r.req('/orders', { method: 'POST', body: body({ correlationId: 'before-kill', confirm: 'PLACE_REAL_ORDER' }) })
+    vars.NCT_KILL = '1'
     const res = await r.req('/orders', { method: 'POST', body: body({ correlationId: 'killed', confirm: 'PLACE_REAL_ORDER' }) })
     expect(res.status).toBe(422)
-    expect((await r.req('/orders/killed', { method: 'DELETE' })).status).toBe(403)
-    expect(r.broker.calls).toEqual([])
+    expect((await json(res)).order.reasons[0].guard).toBe('kill_switch')
+    const del = await r.req('/orders/before-kill?confirm=PLACE_REAL_ORDER', { method: 'DELETE' })
+    expect(del.status).toBe(200)
+    expect((await json(del)).order.status).toBe('CANCELLED')
+    expect(r.broker.calls.map(c => c.op)).toEqual(['place', 'cancel'])
   })
 
   it('503 without Dhan credentials', async () => {
