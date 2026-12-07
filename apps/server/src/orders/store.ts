@@ -31,6 +31,8 @@ export type OrderRecord = {
   /** Broker status (PENDING, TRADED, CANCELLED, ...), or REJECTED_BY_GUARD / DRY_RUN / DRY_RUN_CANCELLED / SENDING. */
   status: string
   brokerOrderId: string | null
+  /** What the broker reports as filled (quantity and average price), once it reports anything. */
+  fill: { qty: number; price: number | null } | null
   reasons: GuardFailure[]
   lastPrice: number | null
   /** The request that was (or would have been) sent, secrets redacted. */

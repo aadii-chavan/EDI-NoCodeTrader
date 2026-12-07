@@ -269,7 +269,7 @@ describe('OrderManager', () => {
     const r = await h.mgr.place({ ...intent({ correlationId: 'fill' }), ...REAL })
     h.broker.fill((r as { order: { brokerOrderId: string } }).order.brokerOrderId, 479.5)
     const got = await h.mgr.get('fill')
-    expect(got).toMatchObject({ status: 'TRADED' })
+    expect(got).toMatchObject({ status: 'TRADED', fill: { qty: 1, price: 479.5 } })
     expect(got?.history.map(e => e.event)).toEqual(['sending to live', 'placed: PENDING', 'status: TRADED'])
   })
 })

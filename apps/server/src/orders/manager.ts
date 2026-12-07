@@ -69,6 +69,11 @@ export class OrderManager {
     this.redact = o.redact ?? (s => s)
   }
 
+  /** Why new orders are blocked right now (kill switch), or null. Read-only: callers may show it or stop on it. */
+  killSwitchActive(): string | null {
+    return this.killed()
+  }
+
   private killed(): string | null {
     return killSwitch({ env: this.o.env ?? process.env, killFile: this.o.killFile, exists: this.o.exists })
   }
@@ -117,7 +122,7 @@ export class OrderManager {
     const at = this.now()
     let order: OrderRecord = {
       id: intent.correlationId, intent, target: null, securityId: null, outcome: 'rejected', status: 'REJECTED_BY_GUARD',
-      brokerOrderId: null, reasons: [], lastPrice: null, wouldSend: null, error: null,
+      brokerOrderId: null, fill: null, reasons: [], lastPrice: null, wouldSend: null, error: null,
       createdAt: at, updatedAt: at, history: [],
     }
     const reject = async (reasons: GuardFailure[]) => {
@@ -179,8 +184,9 @@ export class OrderManager {
     if (!order || order.outcome !== 'sent' || !order.brokerOrderId) return order
     try {
       const b = await this.o.broker.getOrder(order.brokerOrderId)
-      if (b.status === order.status) return order
-      return await this.save({ ...order, status: b.status, error: b.message ?? order.error }, `status: ${b.status}`)
+      const fill = b.filledQty === null && b.averagePrice === null ? order.fill : { qty: b.filledQty ?? 0, price: b.averagePrice }
+      if (b.status === order.status && JSON.stringify(fill) === JSON.stringify(order.fill)) return order
+      return await this.save({ ...order, status: b.status, fill, error: b.message ?? order.error }, `status: ${b.status}`)
     } catch (e) {
       this.log(`[orders] ${id}: status refresh failed: ${this.redact(String((e as Error)?.message ?? e))}`)
       return order
