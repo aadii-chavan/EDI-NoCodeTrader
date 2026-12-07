@@ -27,7 +27,7 @@ export type StockHit = {
 export const SEARCH_DEFAULT_LIMIT = 20
 export const SEARCH_MAX_LIMIT = 50
 export const SEARCH_MAX_QUERY = 40
-export const SEARCH_QUERY = /^[A-Za-z0-9 &.\-]*$/
+export const SEARCH_QUERY = /^[A-Za-z0-9 &.-]*$/
 
 const key = (s: string) => s.toUpperCase().replace(/[\s.&-]+/g, '')
 
