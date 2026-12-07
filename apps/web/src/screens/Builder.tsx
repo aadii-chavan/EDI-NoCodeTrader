@@ -10,6 +10,7 @@ import { RealDataRun, RealPrice } from '../components/ServerPanels'
 import { PaperReportView } from '../components/PaperReportView'
 import { LiveRunPanel } from '../components/LiveRunPanel'
 import type { ServerLink } from '../server/useServer'
+import { brokerPill } from '../server/mode'
 
 export function Builder({ app, server }: { app: App; server: ServerLink }) {
   // Below this the 320px compliance rail squeezes the form; stack it underneath.
@@ -67,7 +68,7 @@ export function Builder({ app, server }: { app: App; server: ServerLink }) {
         <LiveRunPanel server={server} spec={app.spec} />
       </div>
 
-      <ComplianceRail app={app} sticky={!narrow} />
+      <ComplianceRail app={app} server={server} sticky={!narrow} />
     </div>
   )
 }
@@ -969,7 +970,10 @@ function PaperStatus({ app }: { app: App }) {
   )
 }
 
-function ComplianceRail({ app, sticky }: { app: App; sticky: boolean }) {
+function ComplianceRail({ app, server, sticky }: { app: App; server: ServerLink; sticky: boolean }) {
+  // The broker row is the server's real status, never a saved broker name.
+  const rows = app.compliance.map(k =>
+    k.label === 'Broker account' ? { label: 'Broker', value: brokerPill(server.status).text, ok: server.status.state === 'online' } : k)
   return (
     <aside
       style={{
@@ -994,7 +998,7 @@ function ComplianceRail({ app, sticky }: { app: App; sticky: boolean }) {
           Planned checks. Until the broker integration exists they are simulated, not verified.
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {app.compliance.map(k => (
+          {rows.map(k => (
             <div key={k.label} style={{ padding: '14px 0', borderTop: `1px solid ${C.line2}` }}>
               <div
                 style={{

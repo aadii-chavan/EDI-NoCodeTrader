@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ModeInfo } from './api'
-import { OFFLINE_BADGE, connectionRows, labelOf, liveRunMode, modeBadge, realSendsEnabled, statusFrom } from './mode'
+import { OFFLINE_BADGE, STATIC_IP_TEXT, brokerPill, connectionRows, labelOf, liveRunMode, modeBadge, realSendsEnabled, statusFrom } from './mode'
 
 const mode = (env: 'sandbox' | 'live', dryRun: boolean, label?: string): ModeInfo => ({
   env, dryRun, label: (label ?? (env === 'sandbox' ? 'SIMULATED' : dryRun ? 'LIVE DATA' : 'LIVE')) as ModeInfo['label'],
@@ -47,10 +47,11 @@ describe('mode label', () => {
       { label: 'Mode', value: 'LIVE DATA', ok: null },
       { label: 'Order target', value: 'live · https://live.example/v2/orders', ok: null },
       { label: 'Real sends', value: 'Off: dry run, nothing is sent', ok: true },
+      { label: 'Static IP', value: 'Set in Dhan; verified at the first live order', ok: null },
     ])
     expect(connectionRows(online(mode('live', false)))[3]).toMatchObject({ value: expect.stringMatching(/^Enabled/), ok: false })
     const off = connectionRows({ state: 'offline', message: 'The server is not reachable.', checkedAt: 1 })
-    expect(off.map(r => r.value)).toEqual(['Not reachable', OFFLINE_BADGE, 'None (no server)', 'Off', 'The server is not reachable.'])
+    expect(off.map(r => r.value)).toEqual(['Not reachable', OFFLINE_BADGE, 'None (no server)', 'Off', STATIC_IP_TEXT, 'The server is not reachable.'])
   })
 })
 
@@ -62,5 +63,23 @@ describe('statusFrom', () => {
     expect(statusFrom(f('offline', 502), 5)).toEqual({ state: 'offline', message: 'm', checkedAt: 5 })
     expect(statusFrom(f('unauthorized', 401), 5)).toMatchObject({ state: 'unauthorized' })
     expect(statusFrom(f('http', 500), 5)).toMatchObject({ state: 'offline', message: 'The server answered 500: m' })
+  })
+})
+
+describe('top-bar broker pill', () => {
+  it('shows the server status, never a broker name it does not know', () => {
+    expect(brokerPill(online(mode('sandbox', true)))).toMatchObject({ text: 'Dhan · DRY', tone: 'ok' })
+    expect(brokerPill(online(mode('live', true)))).toMatchObject({ text: 'Dhan · DRY' })
+    expect(brokerPill(online(mode('live', false)))).toMatchObject({ text: 'Dhan · LIVE', tone: 'live' })
+    expect(brokerPill(online(mode('sandbox', false)))).toMatchObject({ text: 'Dhan · SANDBOX', tone: 'data' })
+    expect(brokerPill({ state: 'offline', message: 'x', checkedAt: 1 }).text).toBe('Server offline')
+    expect(brokerPill({ state: 'unauthorized', message: 'x', checkedAt: 1 }).text).toBe('Server offline')
+  })
+
+  it('never claims the static IP was checked', () => {
+    for (const rows of [connectionRows(online(mode('live', false))), connectionRows({ state: 'offline', message: 'x', checkedAt: 1 })]) {
+      const ip = rows.find(r => r.label === 'Static IP')!
+      expect(ip).toEqual({ label: 'Static IP', value: 'Set in Dhan; verified at the first live order', ok: null })
+    }
   })
 })

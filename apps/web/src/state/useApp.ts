@@ -27,6 +27,7 @@ import { useLedger } from './useLedger'
 import { notificationsFrom } from './notifications'
 import { SCREEN_LABEL, guardRoute, hashToRoute, routeToHash, startRoute, titleFor } from './route'
 import type { Route } from './route'
+import { STATIC_IP_TEXT } from '../server/mode'
 import type { AppProps, AppState, CondDraft, Pill, Screen } from './types'
 
 /** The "broker" name saved in the session once the server connection step is done. */
@@ -160,7 +161,7 @@ export const DEFAULT_PROPS: AppProps = {
 const INITIAL: AppState = {
   screen: 'strategies',
   stage: 'login',
-  brokerStep: 'select', brokerPick: null, brokerName: 'Zerodha', brokerConnectedAt: null,
+  brokerStep: 'select', brokerPick: null, brokerName: 'Dhan', brokerConnectedAt: null,
   signedIn: false, brokerLinked: false, backTo: 'strategies',
   authError: '', forgotNote: false, menuOpen: false,
   profileEditing: false, profileDraft: { name: '', email: '' },
@@ -908,7 +909,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
   const connSummary = [
     { label: 'Broker', value: `${brokerShown} · simulated link` },
     { label: 'Linked at', value: S.connLost === true ? 'Disconnected' : connectedAtText },
-    { label: 'Static IP whitelist', value: 'Not checked (no broker API yet)' },
+    { label: 'Static IP whitelist', value: STATIC_IP_TEXT },
     { label: 'Two-factor authentication', value: 'Not checked (no broker API yet)' },
   ]
 
@@ -1023,12 +1024,6 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     },
 
     /* broker connect */
-    brokers: [
-      { name: 'Zerodha', mark: 'ZRD', note: 'Kite Connect · most common' },
-      { name: 'Upstox', mark: 'UPX', note: 'Upstox API v2' },
-      { name: 'Fyers', mark: 'FYR', note: 'Fyers API v3' },
-    ].map(b => ({ ...b, on: S.brokerPick === b.name, pick: () => set({ brokerPick: b.name }) })),
-    brokerChosen: !!S.brokerPick,
     brokerPick: S.brokerPick || 'your broker',
     oauthUrl:
       'https://' + String(S.brokerPick || 'broker').toLowerCase() + '.com/connect/login?api_key=nct_live',
@@ -1220,8 +1215,9 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     riskPctNote: ((S.risk / spec.paperCapital) * 100).toFixed(1) + '%',
     paperCapitalText: rupees(spec.paperCapital),
     compliance: [
-      { label: 'Broker account', value: connDown ? 'Disconnected' : `${S.brokerName} · simulated link`, ok: !connDown },
-      { label: 'Static IP whitelist', value: 'Simulated in paper and live runs', ok: false },
+      // The Builder shows the server's status here (brokerPill); this text is only the fallback.
+      { label: 'Broker account', value: connDown ? 'Disconnected' : 'Dhan, through the NoCodeTrader server', ok: !connDown },
+      { label: 'Static IP whitelist', value: STATIC_IP_TEXT, ok: false },
       { label: 'Two-factor authentication', value: 'Simulated in paper and live runs', ok: false },
       { label: 'Algo-ID', value: sel?.algoId || 'issued on activation (n/a in paper runs)', ok: !!sel?.algoId },
     ],

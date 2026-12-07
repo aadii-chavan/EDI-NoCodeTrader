@@ -32,7 +32,7 @@ export function loadSession(): Session | null {
     if (typeof parsed?.email !== 'string') return null
     // Sessions saved before `broker` existed came from a completed sign-in.
     const broker =
-      typeof parsed.broker === 'string' ? parsed.broker : parsed.broker === null ? null : 'Zerodha'
+      typeof parsed.broker === 'string' ? parsed.broker : parsed.broker === null ? null : 'Dhan'
     const connectedAt = typeof parsed.connectedAt === 'number' && Number.isFinite(parsed.connectedAt) ? parsed.connectedAt : null
     return { name: String(parsed.name ?? ''), email: parsed.email, broker, connectionLost: parsed.connectionLost === true, connectedAt }
   } catch {

@@ -1,8 +1,10 @@
 import { C, F, shadowPop, shadowSm } from '../lib/theme'
 import { HoverBtn } from './Hoverable'
 import type { App } from '../state/useApp'
+import { BrokerPill } from './ServerStatus'
+import type { ServerLink } from '../server/useServer'
 
-export function Chrome({ app }: { app: App }) {
+export function Chrome({ app, server }: { app: App; server: ServerLink }) {
   return (
     <>
       <div
@@ -70,52 +72,7 @@ export function Chrome({ app }: { app: App }) {
         <div style={{ flex: 1 }} />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, position: 'relative' }}>
-          {app.brokerOk ? (
-            <div
-              style={{
-                display: 'flex', alignItems: 'center', gap: 10, padding: '11px 18px 11px 14px',
-                borderRadius: 999, background: C.ink, color: C.inkInv,
-              }}
-            >
-              <span
-                style={{
-                  width: 8, height: 8, borderRadius: '50%', background: C.lime,
-                  animation: 'blip 2.4s ease-in-out infinite',
-                }}
-              />
-              <span
-                style={{
-                  font: `700 11px/1 ${F.body}`, letterSpacing: '.1em',
-                  textTransform: 'uppercase', whiteSpace: 'nowrap',
-                }}
-              >
-                Broker connected
-              </span>
-              <span style={{ font: `500 11px/1 ${F.mono}`, color: 'rgba(253,252,249,.55)' }}>
-                {app.brokerMasked}
-              </span>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={app.reconnect}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 10, padding: '11px 18px 11px 14px',
-                borderRadius: 999, background: 'transparent', border: `1px solid ${C.amberEdge}`,
-                cursor: 'pointer', color: C.amberDeep,
-              }}
-            >
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: C.amber }} />
-              <span
-                style={{
-                  font: `700 11px/1 ${F.body}`, letterSpacing: '.1em',
-                  textTransform: 'uppercase', whiteSpace: 'nowrap',
-                }}
-              >
-                Broker disconnected
-              </span>
-            </button>
-          )}
+          <BrokerPill status={server.status} />
 
           <HoverBtn
             onClick={app.toggleNotif}

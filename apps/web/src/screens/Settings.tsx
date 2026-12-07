@@ -3,6 +3,8 @@ import { C, F, shadowSm } from '../lib/theme'
 import { HoverBtn } from '../components/Hoverable'
 import { BackLink, Eyebrow, Label, Toggle } from '../components/ui'
 import type { App } from '../state/useApp'
+import { ConnectionRows } from '../components/ServerStatus'
+import type { ServerLink } from '../server/useServer'
 
 const panel: CSSProperties = {
   background: C.surface,
@@ -46,7 +48,7 @@ const ghostBtn: CSSProperties = {
   color: C.ink,
 }
 
-export function Settings({ app }: { app: App }) {
+export function Settings({ app, server }: { app: App; server: ServerLink }) {
   return (
     <div
       style={{
@@ -62,7 +64,7 @@ export function Settings({ app }: { app: App }) {
 
       <ProfilePanel app={app} />
 
-      <BrokerConnection app={app} />
+      <ServerConnection server={server} />
       <SecurityPanel app={app} />
       <NotificationPrefs app={app} />
       <DangerZone app={app} />
@@ -176,137 +178,30 @@ function ProfilePanel({ app }: { app: App }) {
   )
 }
 
-function BrokerConnection({ app }: { app: App }) {
-  const S = app.state
+/** Read-only: the server link as GET /mode reports it. Nothing here connects, disconnects or changes the server. */
+function ServerConnection({ server }: { server: ServerLink }) {
   return (
     <section style={panel}>
-      <div
-        style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          gap: 14, marginBottom: 20,
-        }}
-      >
-        <Eyebrow>Broker connection</Eyebrow>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, marginBottom: 20 }}>
+        <Eyebrow>Server connection · read only</Eyebrow>
         <button
           type="button"
-          onClick={app.goBrokerFlow}
+          onClick={server.refresh}
           style={{
             border: 'none', background: 'transparent', cursor: 'pointer', padding: '0 0 4px',
             font: `700 10px/1 ${F.body}`, letterSpacing: '.12em', textTransform: 'uppercase',
             color: C.ink, borderBottom: `1px solid ${C.line5}`,
           }}
         >
-          Connect another broker
+          Check again
         </button>
       </div>
-
-      <div
-        style={{
-          border: `1px solid ${C.line3}`, borderRadius: 20, padding: 24, background: C.surfaceAlt,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
-          <span
-            style={{
-              display: 'inline-flex', padding: '6px 13px', borderRadius: 9, background: C.ink,
-              color: C.inkInv, font: `700 12px/1.3 ${F.display}`, letterSpacing: '.04em',
-            }}
-          >
-            {S.brokerName}
-          </span>
-          <span
-            style={{
-              display: 'inline-flex', alignItems: 'center', gap: 7, font: `700 10px/1 ${F.body}`,
-              letterSpacing: '.12em', textTransform: 'uppercase',
-              color: app.brokerOk ? C.greenInk : C.amberInk,
-            }}
-          >
-            <span
-              style={{
-                width: 6, height: 6, borderRadius: '50%',
-                background: app.brokerOk ? C.green : C.amber,
-              }}
-            />
-            {app.brokerOk ? 'Connected' : 'Disconnected'}
-          </span>
-        </div>
-
-        <div
-          style={{
-            display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(170px,1fr))', gap: 20,
-          }}
-        >
-          {app.connSummary.map(k => (
-            <div key={k.label}>
-              <div
-                style={{
-                  font: `600 10px/1 ${F.body}`, letterSpacing: '.13em',
-                  textTransform: 'uppercase', color: C.faint, marginBottom: 9,
-                }}
-              >
-                {k.label}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span
-                  style={{
-                    width: 6, height: 6, borderRadius: '50%', background: C.green, flex: 'none',
-                  }}
-                />
-                <span style={{ font: `600 12.5px/1.4 ${F.mono}`, overflowWrap: 'anywhere' }}>
-                  {k.value}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
+      <div style={{ border: `1px solid ${C.line3}`, borderRadius: 20, padding: 24, background: C.surfaceAlt }}>
+        <ConnectionRows status={server.status} minWidth={170} />
       </div>
-
-      {app.disconnectIdle && (
-        <HoverBtn
-          onClick={app.askDisconnect}
-          hover={{ borderColor: '#c78d80', color: '#8d3120' }}
-          style={{ ...ghostBtn, marginTop: 18, color: C.muted }}
-        >
-          Disconnect broker
-        </HoverBtn>
-      )}
-      {app.disconnectAsking && (
-        <div
-          style={{
-            marginTop: 18, padding: 20, borderRadius: 18, border: '1px solid #e3c8c0',
-            background: '#fdf6f3', animation: 'fadein .2s ease',
-          }}
-        >
-          <div style={{ font: `600 14px/1.5 ${F.body}`, color: '#7d2a19' }}>
-            Disconnect {S.brokerName}?
-          </div>
-          <div
-            style={{
-              marginTop: 6, font: `500 12.5px/1.6 ${F.body}`, color: '#9c6a5c', maxWidth: 520,
-            }}
-          >
-            Every live strategy is paused (open simulated positions are closed at the current price),
-            and nothing can trade until you connect a broker again. This is saved, so it survives a
-            refresh. Your audit log is kept.
-          </div>
-          <div style={{ marginTop: 16, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-            <button
-              type="button"
-              onClick={app.confirmDisconnect}
-              style={{
-                padding: '13px 22px', borderRadius: 999, border: 'none', background: '#8d3120',
-                color: '#fff', cursor: 'pointer', font: `700 10px/1 ${F.body}`,
-                letterSpacing: '.13em', textTransform: 'uppercase',
-              }}
-            >
-              Yes, disconnect
-            </button>
-            <button type="button" onClick={app.cancelDisconnect} style={ghostBtn}>
-              Keep connected
-            </button>
-          </div>
-        </div>
-      )}
+      <div style={{ marginTop: 14, font: `500 12px/1.6 ${F.body}`, color: C.muted, maxWidth: 560 }}>
+        Dhan credentials, the order target and dry-run mode are set on the server, not in this app.
+      </div>
     </section>
   )
 }

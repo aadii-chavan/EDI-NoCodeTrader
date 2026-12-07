@@ -1,7 +1,8 @@
 import { C, F } from '../lib/theme'
 import { HoverBtn } from '../components/Hoverable'
 import { BackLink, Eyebrow, LinkBtn } from '../components/ui'
-import { connectionRows, modeBadge } from '../server/mode'
+import { modeBadge } from '../server/mode'
+import { ConnectionRows } from '../components/ServerStatus'
 import type { ServerLink } from '../server/useServer'
 import type { App } from '../state/useApp'
 
@@ -14,7 +15,6 @@ import type { App } from '../state/useApp'
  */
 export function ServerConnect({ app, server }: { app: App; server: ServerLink }) {
   const s = server.status
-  const rows = connectionRows(s)
   const online = s.state === 'online'
   return (
     <div style={{ maxWidth: 940, margin: '0 auto', padding: '30px 0' }}>
@@ -45,24 +45,7 @@ export function ServerConnect({ app, server }: { app: App; server: ServerLink })
             : 'Without the server the app works exactly as before, on its built-in simulated data. Start the server and the web dev server with the same NCT_API_TOKEN to connect.'}
         </p>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 22 }}>
-          {rows.map(r => (
-            <div key={r.label}>
-              <div style={{ font: `600 10px/1 ${F.body}`, letterSpacing: '.13em', textTransform: 'uppercase', color: C.faint, marginBottom: 9 }}>
-                {r.label}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span
-                  style={{
-                    width: 6, height: 6, borderRadius: '50%', flex: 'none',
-                    background: r.ok === true ? C.green : r.ok === false ? C.neg : C.faint,
-                  }}
-                />
-                <span style={{ font: `600 13px/1.4 ${F.mono}`, overflowWrap: 'anywhere' }}>{r.value}</span>
-              </div>
-            </div>
-          ))}
-        </div>
+        <ConnectionRows status={s} />
 
         <div style={{ marginTop: 32, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 18 }}>
           <HoverBtn

@@ -20,7 +20,7 @@ export default function App(props: Partial<AppProps> = {}) {
 
   return (
     <div style={{ minHeight: '100vh', background: C.bg, padding: '22px 26px 90px' }}>
-      {app.showChrome && <Chrome app={app} />}
+      {app.showChrome && <Chrome app={app} server={server} />}
       {app.showChrome && app.storageError && (
         <div style={{ maxWidth: 1180, margin: '0 auto 18px' }}>
           <Banner>{app.storageError}</Banner>
@@ -31,7 +31,7 @@ export default function App(props: Partial<AppProps> = {}) {
       {app.isBuilder && <Builder app={app} server={server} />}
       {app.isMonitor && <Monitor app={app} />}
       {app.isAudit && <Audit app={app} />}
-      {app.isSettings && <Settings app={app} />}
+      {app.isSettings && <Settings app={app} server={server} />}
 
       {app.isAuth && <Auth app={app} />}
       {app.isBrokerSelect && <ServerConnect app={app} server={server} />}
