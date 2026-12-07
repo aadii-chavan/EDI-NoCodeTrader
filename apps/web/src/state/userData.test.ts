@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   INSTRUMENTS, SAMPLE_STRATEGIES, FixtureFeed, MIN_PAPER_DAYS, canActivate, hasVerifiedPaperRun,
-  reconcileStatus, transition, createStrategy, defaultSpec, specHash, parseStrategy,
+  reconcileStatus, transition, createStrategy, defaultSpec, specHash, parseStrategy, strategySentence, errorsOf, validateSpec,
 } from '@nct/core'
 import type { Strategy } from '@nct/core'
 import { propsFromUrl } from './propsFromUrl'
@@ -12,7 +12,7 @@ import {
   saveStrategies, strategiesKey,
 } from './strategyStore'
 import { makeAlgoId, takenAlgoIds } from './usePaperRunner'
-import { completedPaperRun, loadUserStrategies, reconcileAll, seedSamples } from './userData'
+import { completeSeededDraft, completedPaperRun, loadUserStrategies, reconcileAll, seedSamples } from './userData'
 
 const NOW = Date.parse('2026-09-17T12:00:00Z') // Thu 17:30 IST
 const feed = new FixtureFeed(INSTRUMENTS)
@@ -228,5 +228,64 @@ describe('notification read state', () => {
     expect(loadNotifReadAt('c@x.com', 7, st)).toBe(7)
     const full = { ...memStorage(), setItem: () => { throw new Error('quota') } }
     expect(saveNotifReadAt('a@x.com', 1, full)).toBe(false)
+  })
+})
+
+describe('seeded drafts are complete', () => {
+  const sentence = (sp: Strategy['spec']) => strategySentence(sp).map(p => p.t).join('')
+  const asDraft = (id: string): Strategy => ({ ...structuredClone(SAMPLE_STRATEGIES.find(x => x.id === id)!), status: 'draft' })
+
+  it('every sample reads as a full sentence with a real stock and a sane risk', () => {
+    for (const s of SAMPLE_STRATEGIES) {
+      expect(sentence(s.spec), s.name).not.toContain('—')
+      expect(INSTRUMENTS.some(i => i.symbol === s.spec.action.symbol), s.name).toBe(true)
+      expect(s.spec.riskCeiling).toBeGreaterThan(0)
+      expect(s.spec.riskCeiling).toBeLessThanOrEqual(s.spec.paperCapital)
+    }
+  })
+
+  it('a saved sample draft with blank stocks gets them back (TCS Oversold Bounce)', () => {
+    const tcs = asDraft('sample-tcs-rsi')
+    const broken: Strategy = {
+      ...tcs, spec: { ...tcs.spec, action: { ...tcs.spec.action, symbol: '' }, conditions: tcs.spec.conditions.map(c => ({ ...c, symbol: ' ' })) },
+    }
+    expect(sentence(broken.spec)).toContain('—')
+    const fixed = completeSeededDraft(broken)!
+    expect(fixed.spec.action.symbol).toBe('TCS')
+    expect(fixed.spec.conditions.every(c => c.symbol === 'TCS')).toBe(true)
+    expect(sentence(fixed.spec)).not.toContain('—')
+    expect(errorsOf(validateSpec(fixed.spec, INSTRUMENTS))).toEqual([])
+  })
+
+  it('keeps a stock the user picked, and fills the other blanks with it', () => {
+    const tcs = asDraft('sample-tcs-rsi')
+    const edited = { ...tcs, spec: { ...tcs.spec, action: { ...tcs.spec.action, symbol: '' }, conditions: tcs.spec.conditions.map(c => ({ ...c, symbol: 'INFY' })) } }
+    expect(completeSeededDraft(edited)!.spec.action.symbol).toBe('INFY')
+  })
+
+  it('a runaway risk on the RELIANCE MA Cross draft goes back to the sample risk', () => {
+    const rel = asDraft('sample-reliance-ma')
+    const fixed = completeSeededDraft({ ...rel, spec: { ...rel.spec, riskCeiling: 25009099999 } })!
+    expect(fixed.spec.riskCeiling).toBe(20000)
+    for (const bad of [0, -1, 2500.5, rel.spec.paperCapital + 1]) {
+      expect(completeSeededDraft({ ...rel, spec: { ...rel.spec, riskCeiling: bad } })!.spec.riskCeiling).toBe(20000)
+    }
+  })
+
+  it('leaves complete drafts, non-drafts and the user\'s own strategies alone', () => {
+    expect(completeSeededDraft(asDraft('sample-reliance-ma'))).toBeNull()
+    const rel = SAMPLE_STRATEGIES.find(x => x.id === 'sample-reliance-ma')!
+    expect(completeSeededDraft({ ...rel, status: 'paper_complete', spec: { ...rel.spec, riskCeiling: 9e12 } })).toBeNull()
+    const own = { ...draft(), spec: { ...draft().spec, action: { ...draft().spec.action, symbol: '' } } }
+    expect(completeSeededDraft(own)).toBeNull()
+  })
+
+  it('repairs on load and says so', () => {
+    const st = memStorage()
+    const tcs = asDraft('sample-tcs-rsi')
+    st.setItem(strategiesKey('a@x.com'), stored([{ ...tcs, spec: { ...tcs.spec, action: { ...tcs.spec.action, symbol: '' }, riskCeiling: 25009099999 } }]))
+    const r = loadUserStrategies('a@x.com', NOW, st, feed)
+    expect(r.strategies[0].spec).toMatchObject({ action: { symbol: 'TCS' }, riskCeiling: 5000 })
+    expect(r.note).toMatch(/Restored a missing stock or an out-of-range risk on 1 sample draft\./)
   })
 })
