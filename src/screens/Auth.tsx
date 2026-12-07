@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import { C, F } from '../lib/theme'
-import { BackLink, Label } from '../components/ui'
+import { Label } from '../components/ui'
 import type { App } from '../state/useApp'
 
 const input: CSSProperties = {
@@ -55,10 +55,7 @@ export function Auth({ app }: { app: App }) {
         alignItems: 'center', justifyContent: 'center', padding: '40px 0',
       }}
     >
-      <div style={{ width: '100%', maxWidth: 470, marginBottom: 18 }}>
-        <BackLink onClick={app.goLanding}>Back to home</BackLink>
-      </div>
-      <Wordmark onClick={app.goLanding} />
+      <Wordmark />
       <div
         style={{
           width: '100%', maxWidth: 470, background: C.surface,

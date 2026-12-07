@@ -35,8 +35,6 @@ export const SCREEN_LABEL: Record<Screen, string> = {
 
 export function routeToHash(r: Route): string {
   switch (r.stage) {
-    case 'landing':
-      return '#/'
     case 'signup':
       return '#/signup'
     case 'login':
@@ -57,7 +55,6 @@ export function hashToRoute(hash: string): Partial<Route> | null {
   const [a = '', b = '', ...rest] = hash.slice(2).replace(/\/+$/, '').split('/')
   if (rest.length) return null
 
-  if (a === '' && b === '') return { stage: 'landing' }
   if ((a === 'signup' || a === 'login') && b === '') return { stage: a }
   if (a === 'broker') {
     const step = (Object.keys(BROKER_SEGMENT) as BrokerStep[]).find(k => BROKER_SEGMENT[k] === b)
@@ -89,8 +86,6 @@ export function guardRoute(r: Route, a: Access): Route {
 export function titleFor(r: Route): string {
   const base = 'NoCodeTrader'
   switch (r.stage) {
-    case 'landing':
-      return `${base} · Algo trading in plain English`
     case 'signup':
       return `Create account · ${base}`
     case 'login':

@@ -8,7 +8,6 @@ const signedOut: Access = { signedIn: false, brokerLinked: false, brokerPick: nu
 
 describe('routeToHash / hashToRoute', () => {
   const cases: [Partial<Route>, string][] = [
-    [{ stage: 'landing' }, '#/'],
     [{ stage: 'signup' }, '#/signup'],
     [{ stage: 'login' }, '#/login'],
     [{ stage: 'broker', brokerStep: 'select' }, '#/broker'],
@@ -32,6 +31,7 @@ describe('routeToHash / hashToRoute', () => {
 
   it('ignores empty, foreign and unknown hashes', () => {
     expect(hashToRoute('')).toBeNull()
+    expect(hashToRoute('#/')).toBeNull() // the old landing page URL
     expect(hashToRoute('#terms')).toBeNull()
     expect(hashToRoute('#/nope')).toBeNull()
     expect(hashToRoute('#/broker/elsewhere')).toBeNull()
@@ -67,8 +67,7 @@ describe('guardRoute', () => {
   })
 
   it('leaves allowed routes alone', () => {
-    expect(guardRoute({ ...base, stage: 'landing' }, signedOut).stage).toBe('landing')
-    expect(guardRoute({ ...base, stage: 'landing' }, signedIn).stage).toBe('landing')
+    expect(guardRoute({ ...base, stage: 'login' }, signedOut).stage).toBe('login')
     expect(guardRoute({ ...base, screen: 'audit' }, signedIn)).toEqual({ ...base, screen: 'audit' })
   })
 })

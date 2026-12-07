@@ -1,7 +1,7 @@
 import type { CompareCondition, Join, Rule, SentencePart, StrategyCondition } from './conditions'
 import type { Strategy } from './strategy'
 
-export type Stage = 'landing' | 'app' | 'signup' | 'login' | 'broker'
+export type Stage = 'app' | 'signup' | 'login' | 'broker'
 export type Screen = 'strategies' | 'builder' | 'monitor' | 'audit' | 'settings'
 export type BrokerStep = 'select' | 'oauth' | 'done'
 export type Sizing = 'auto' | 'fixed'
@@ -28,7 +28,7 @@ export type CondDraft = {
 export type AppProps = {
   /**
    * Which flow the app opens on. Left unset, a returning visitor with a saved
-   * session opens the app and everyone else gets the landing page.
+   * session opens the app and everyone else gets the log-in form.
    */
   startStage: Stage
   /** Render the zero-data variants of Strategies / Monitor / Audit. */

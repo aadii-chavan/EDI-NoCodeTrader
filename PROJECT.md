@@ -96,7 +96,6 @@ src/
 │   │                        Segmented, Toggle, Sentence, PrimaryBtn, LinkBtn, BackLink, StatTile
 │   └── Hoverable.tsx        HoverBtn / HoverDiv (hover styles + keyboard access for clickable cards)
 └── screens/
-    ├── Landing.tsx          Marketing site
     ├── Auth.tsx             Sign up / Log in
     ├── BrokerFlow.tsx       Broker select → OAuth → Connected
     ├── Strategies.tsx       Strategies overview
@@ -112,14 +111,13 @@ view-model (labels, booleans, click handlers). Screens are purely presentational
 
 ### Navigation and routing
 
-- `stage`: `landing` → `signup` / `login` → `broker` (`select` → `oauth` → `done`) → `app`
+- `stage`: `login` / `signup` → `broker` (`select` → `oauth` → `done`) → `app`
 - `screen` (inside `app`): `strategies` · `builder` · `monitor` · `audit` · `settings`
 - `route.ts` maps state to a hash URL, and each page gets its own browser-history entry:
 
   | URL | Page |
   | --- | --- |
-  | `#/` | Landing |
-  | `#/signup`, `#/login` | Auth forms |
+  | `#/login`, `#/signup` | Auth forms (`#/` or no hash: log in when signed out, the app when signed in) |
   | `#/broker`, `#/broker/authorise`, `#/broker/connected` | Broker onboarding |
   | `#/strategies`, `#/builder`, `#/monitor`, `#/audit`, `#/settings` | App screens |
 
@@ -130,7 +128,7 @@ view-model (labels, booleans, click handlers). Screens are purely presentational
   forms; a new account must connect a broker before the app opens; the later broker steps
   need a broker picked first.
 - **First load priority:** URL hash → explicit `?stage=` (debug override) → saved session
-  (app) → landing.
+  (app) → **log in**. There is no landing page.
 - Page `<title>` follows the route (e.g. "Live Monitor · NoCodeTrader").
 - Hash URLs (not paths) so the build runs on any static host without rewrite rules.
 
@@ -142,26 +140,15 @@ nothing outside market hours.
 
 **Determinism:** the engine is pure (time, market data and session are passed in) and the
 fixture feed is seeded per symbol and day, so the same inputs always replay to identical
-events. The landing page's illustrations use the seeded Lehmer PRNG.
+events.
 
 ---
 
 ## 3. Features completed
 
-### 3.1 Landing / marketing page (`Landing.tsx`)
-- Sticky header with wordmark (scrolls to top). Signed out: **Log in / Get started**.
-  Signed in: **Log out / Open dashboard**
-- **Hero**: "Algo trading for Indian retail traders", with a product preview card
-  (plain-English rule sentence + backtested equity curve)
-- **Broker strip**: Zerodha (Kite Connect), Upstox (API v2), Fyers (API v3); funds never held
-- **Problem** section: 3 problem cards
-- **How it works**: 4 steps (Define → Backtest → Activate → Monitor & review), each with a
-  mini visual that mirrors the real screen
-- **Core features** grid, **Numbers** band, dark **Compliance** section (static IP, 2FA,
-  Algo-ID tagging, 5-year hash-chained audit log)
-- **Risk disclaimer**, final CTA, footer with in-page links (How it works, Compliance,
-  Risk disclaimer, Log in/Dashboard)
-- Responsive: switches to a narrow layout via `useMediaQuery`
+### 3.1 Entry point
+- **No landing page** (removed 7 Dec 2026). A signed-out visitor opens straight onto **Log in**,
+  with a link to **Create an account**; a saved session opens the app directly
 
 ### 3.2 Authentication (`Auth.tsx`), demo only
 - **Sign up**: name, email, password, confirm password
@@ -172,7 +159,6 @@ events. The landing page's illustrations use the seeded Lehmer PRNG.
 - **Log in**: email + password (any password works in the demo), then straight into the app
 - Real `<form>`s: **Enter submits**; correct `type` / `autocomplete` attributes
 - "Forgot password?" explains that reset needs the (not yet built) account server
-- "Back to home" link and clickable wordmark return to the landing page
 - Session saved to `localStorage` (`name`, `email`, `broker`). A refresh keeps you signed in.
   **Not real auth.**
 
@@ -288,7 +274,7 @@ events. The landing page's illustrations use the seeded Lehmer PRNG.
 ### 3.10 Variants / debug flags (`propsFromUrl.ts`)
 | Param | Effect |
 | --- | --- |
-| `?stage=landing\|signup\|login\|broker\|app` | Open on that flow when the URL has no `#/…` route (overrides saved session; dropped from the URL afterwards) |
+| `?stage=signup\|login\|broker\|app` | Open on that flow when the URL has no `#/…` route (overrides saved session; dropped from the URL afterwards) |
 | `?empty=1` | Zero-data Strategies / Monitor / Audit |
 | `?offline=1` | Start with the broker session down |
 | `?ghost=0` | Hide ghost numerals behind stat tiles |
@@ -369,8 +355,6 @@ events. The landing page's illustrations use the seeded Lehmer PRNG.
 - ❌ The holiday calendar is a stub; cost rates are labelled assumptions
 - ❌ No UI to delete or duplicate strategies (model helpers exist); paper capital isn't editable
 - ⚠️ Validation issues, paper progress and the report are plain text until the UI pass
-- ⚠️ The landing page still describes and illustrates a "backtest" step (landing was out of
-  scope for the paper-run change)
 - ❌ Notification delivery (email) is UI-only; notifications are fixtures
 - ❌ No end-to-end tests in the repo (flows were verified with a throwaway Playwright script)
 - ⚠️ Styling is mostly inline (faithful to the mockup); Tailwind is installed but largely unused
@@ -378,7 +362,7 @@ events. The landing page's illustrations use the seeded Lehmer PRNG.
 - ⚠️ The selected Live Monitor strategy isn't in the URL
 
 ## 7. Suggested next steps
-1. UI pass for the paper-run workflow (validation, progress, report), and landing copy
+1. UI pass for the paper-run workflow (validation, progress, report)
 2. Backend (Node/Express or FastAPI) + DB (PostgreSQL) for users, strategies and the audit log
 3. Real auth (JWT/OAuth) + broker OAuth (Zerodha Kite Connect first)
 4. A Kite `MarketFeed` implementation and real order placement for live mode
@@ -387,7 +371,14 @@ events. The landing page's illustrations use the seeded Lehmer PRNG.
 
 ---
 
-## 8. Changelog: paper run replaces the simulated backtest (7 Dec 2026)
+## 8. Changelog: landing page removed (7 Dec 2026)
+
+- The marketing landing page (`Landing.tsx`) and the `landing` stage are gone
+- Signed-out visitors (first visit, `#/`, or any app URL) land on **Log in**, which links to
+  **Create an account**; log out also returns to Log in; deleting the account opens sign up
+- Auth no longer has a "Back to home" link; `?stage=landing` is no longer accepted
+
+## 9. Changelog: paper run replaces the simulated backtest (7 Dec 2026)
 
 - The seeded backtest (`backtest.ts`, `Backtest` types, range switch, stale flag) is gone
 - **Strategy model** (`StrategySpec` / `Strategy`) with a whole-spec hash, stored in
@@ -407,7 +398,7 @@ events. The landing page's illustrations use the seeded Lehmer PRNG.
 - Exit rules no longer disappear when their panel is hidden; one AND/OR join per strategy
 - Dev-only `?paperSpeed=N` to watch a full paper run in minutes
 
-## 9. Changelog: navigation & UI fixes (7 Dec 2026)
+## 10. Changelog: navigation & UI fixes (7 Dec 2026)
 
 **Navigation**
 - Browser back / forward now work on every page (hash routing via `src/state/route.ts`)

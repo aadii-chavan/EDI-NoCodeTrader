@@ -21,9 +21,10 @@ npm test         # Vitest unit tests
 
 ## Entry point
 
-A logged-out visitor lands on the marketing page (`src/screens/Landing.tsx`);
-signing in or registering drops them into the app on the Strategies overview,
-and a saved session means a refresh skips the landing page entirely.
+There is no landing page. A signed-out visitor lands straight on **Log in**
+(`#/login`), with a link to **Create an account** (`#/signup`); signing in or
+registering drops them into the app on the Strategies overview, and a saved
+session means a refresh opens the app directly.
 
 Screens are selected by the `stage` / `screen` state machine in
 `src/state/useApp.ts`. `src/state/route.ts` mirrors that state into a hash URL
@@ -35,13 +36,12 @@ out of the app and sends new accounts through broker connection first.
 
 Session persistence is `localStorage` via `src/lib/session.ts`; it is demo-only
 and is not authentication. Log out from the account menu (avatar, top right),
-from Settings, or from the landing page header.
+or from Settings; it returns to Log in.
 
 ## Screens
 
 | Screen | Component |
 | --- | --- |
-| Landing (marketing) | `src/screens/Landing.tsx` |
 | Strategies overview | `src/screens/Strategies.tsx` |
 | Strategy Builder | `src/screens/Builder.tsx` |
 | Live Monitor | `src/screens/Monitor.tsx` — strategy dropdown; feed, position and P&L from paper/live runs |
@@ -57,7 +57,7 @@ query string instead (see `src/state/propsFromUrl.ts`):
 
 | Param | Effect |
 | --- | --- |
-| `?stage=landing` \| `signup` \| `login` \| `broker` \| `app` | Open on that flow when the URL has no `#/…` route. Overrides the saved session; the param is dropped from the URL once the hash route takes over. |
+| `?stage=signup` \| `login` \| `broker` \| `app` | Open on that flow when the URL has no `#/…` route. Overrides the saved session; the param is dropped from the URL once the hash route takes over. |
 | `?empty=1` | Zero-data variants of Strategies / Monitor / Audit |
 | `?offline=1` | Start with the broker session down |
 | `?ghost=0` | Hide the oversized ghost numerals behind stat tiles |

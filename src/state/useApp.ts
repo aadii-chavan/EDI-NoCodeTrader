@@ -139,7 +139,7 @@ export const DEFAULT_PROPS: AppProps = {
 
 const INITIAL: AppState = {
   screen: 'strategies',
-  stage: 'landing',
+  stage: 'login',
   brokerStep: 'select', brokerPick: null, brokerName: 'Zerodha',
   signedIn: false, brokerLinked: false, backTo: 'strategies',
   authError: '', forgotNote: false, menuOpen: false,
@@ -177,7 +177,7 @@ const CLOSE_OVERLAYS: Partial<AppState> = {
 /**
  * First render: a URL hash (deep link, refresh, back/forward into the app)
  * wins; then an explicit `?stage=` (a debug override, applied unguarded); then
- * the saved session decides between the landing page and the app.
+ * the saved session decides between the log-in form and the app.
  */
 function initialState(propsIn: Partial<AppProps>, strategies: Strategy[], now: number): AppState {
   const s0 = initialRoute(propsIn, { ...INITIAL, strategies, now })
@@ -197,7 +197,7 @@ function initialRoute(propsIn: Partial<AppProps>, base: AppState): AppState {
   const fromHash = typeof window === 'undefined' ? null : hashToRoute(window.location.hash)
   if (fromHash) return { ...s, ...guardRoute({ ...routeOf(s), ...fromHash }, accessOf(s)) }
   if (propsIn.startStage) return { ...s, stage: propsIn.startStage }
-  return { ...s, ...guardRoute({ ...routeOf(s), stage: session ? 'app' : 'landing' }, accessOf(s)) }
+  return { ...s, ...guardRoute({ ...routeOf(s), stage: session ? 'app' : 'login' }, accessOf(s)) }
 }
 
 /** The current URL with `?stage=` dropped (the hash takes over) and a new hash. */
@@ -300,7 +300,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       setRaw(s => {
         const target: Route = r
           ? { ...routeOf(s), ...r }
-          : { ...routeOf(s), stage: s.signedIn ? 'app' : 'landing' }
+          : { ...routeOf(s), stage: s.signedIn ? 'app' : 'login' }
         const next = { ...s, ...CLOSE_OVERLAYS, ...guardRoute(target, accessOf(s)) }
         return next.stage === 'app' && next.screen === 'builder' ? { ...next, ...ensureSelected(next) } : next
       })
@@ -334,8 +334,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     [set],
   )
 
-  /** Ends the demo session and returns to the landing page with a clean slate. */
-  const signOut = useCallback((stage: 'landing' | 'signup') => {
+  /** Ends the demo session and returns to log in (or sign up) with a clean slate. */
+  const signOut = useCallback((stage: 'login' | 'signup') => {
     clearSession()
     // Strategies belong to this browser's store, not the session, so they stay.
     setRaw(s => ({ ...INITIAL, stage, strategies: s.strategies, now: s.now }))
@@ -845,7 +845,6 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     goBack: go(S.backTo === 'settings' ? 'strategies' : S.backTo),
     ghost,
 
-    isLanding: stage === 'landing',
     isAuth: stage === 'signup' || stage === 'login',
     isSignup: stage === 'signup',
     isLogin: stage === 'login',
@@ -861,7 +860,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     initials,
     signedIn: S.signedIn,
     brokerLinked: S.brokerLinked,
-    logout: () => signOut('landing'),
+    logout: () => signOut('login'),
     menuOpen: S.menuOpen,
     toggleMenu: () => set(s => ({ menuOpen: !s.menuOpen, notifOpen: false })),
     closeOverlays: () => set({ notifOpen: false, menuOpen: false }),
@@ -897,12 +896,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
         profileName: name, profileEmail: email, suPw: '', suPw2: '',
       })
     },
-    goLanding: () => set({ ...CLOSE_OVERLAYS, stage: 'landing' }),
     goLogin: () => set({ ...CLOSE_OVERLAYS, stage: 'login' }),
     goSignup: () => set({ ...CLOSE_OVERLAYS, stage: 'signup' }),
-    /** Landing CTAs: sign up when signed out, straight back into the app when signed in. */
-    goPrimary: () =>
-      set(s => ({ ...CLOSE_OVERLAYS, ...guardRoute({ ...routeOf(s), stage: s.signedIn ? 'app' : 'signup' }, accessOf(s)) })),
     forgotNote: S.forgotNote,
     forgotPassword: () => set({ forgotNote: true }),
     submitLogin: () => {

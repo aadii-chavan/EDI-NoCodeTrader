@@ -1,6 +1,6 @@
 /**
  * Demo session persistence. There is no backend here — signing in records who
- * the visitor claims to be so a refresh doesn't drop them back on the landing
+ * the visitor claims to be so a refresh doesn't drop them back on the log-in
  * page. Never treat this as authentication.
  */
 export type Session = {
@@ -32,7 +32,7 @@ export function saveSession(s: Session): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(s))
   } catch {
-    // Non-fatal: the visitor just gets the landing page again on refresh.
+    // Non-fatal: the visitor just gets the log-in form again on refresh.
   }
 }
 
