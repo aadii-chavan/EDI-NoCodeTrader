@@ -147,7 +147,7 @@ function EmptyState({ app }: { app: App }) {
           }}
         >
           A strategy is one plain-English rule — a condition, an action, and a hard risk ceiling.
-          Build your first one, backtest it, and it will appear here with its own live monitor.
+          Build your first one, run it on paper for 3 trading days, and it will appear here with its own live monitor.
         </p>
         <button
           type="button"

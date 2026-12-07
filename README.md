@@ -3,8 +3,11 @@
 Plain-English strategy builder for retail algo trading, implemented from the
 `NoCodeTrader.dc.html` design project.
 
-**React 19 + Vite + TypeScript + Tailwind v4.** UI only — all market data,
-backtests and broker connections are simulated from fixtures in `src/data/mock.ts`.
+**React 19 + Vite + TypeScript + Tailwind v4.** Front end only. Strategies are
+validated by a **paper run**: the real rule logic (`src/engine/`) runs on
+live-style market data with simulated fills, and a strategy can only be
+activated after a completed paper run of that exact strategy. Market data comes
+from a deterministic fixture feed and broker connections are mocked.
 
 ## Run
 
@@ -41,7 +44,7 @@ from Settings, or from the landing page header.
 | Landing (marketing) | `src/screens/Landing.tsx` |
 | Strategies overview | `src/screens/Strategies.tsx` |
 | Strategy Builder | `src/screens/Builder.tsx` |
-| Live Monitor | `src/screens/Monitor.tsx` — tabbed, one tab per running strategy |
+| Live Monitor | `src/screens/Monitor.tsx` — strategy dropdown; feed, position and P&L from paper/live runs |
 | Audit Log | `src/screens/Audit.tsx` — rows flow with the page; filters collapse above the table below 1100px |
 | Account & Settings | `src/screens/Settings.tsx` |
 | Sign up / Log in | `src/screens/Auth.tsx` |
@@ -59,21 +62,22 @@ query string instead (see `src/state/propsFromUrl.ts`):
 | `?offline=1` | Start with the broker session down |
 | `?ghost=0` | Hide the oversized ghost numerals behind stat tiles |
 | `?pills=0` | Render strategy sentences without inline value pills |
+| `?paperSpeed=N` | **Dev only.** Run paper/live strategies on a clock N× faster that skips closed-market hours (e.g. `600` finishes a 3-day paper run in about two minutes) |
 
 ## Structure
 
-- `src/state/useApp.ts` — all app state and derived view-model, ported from the
-  mockup's `DCLogic` component. Screens are presentational.
-- Live Monitor keeps per-strategy pause state and feed position, keyed by tab id
-  (`pausedIds` / `feedLens`). The builder's own strategy is always the first tab;
-  sample strategies from `src/data/mock.ts` follow. Drafts are excluded — they
-  route to the Builder instead.
-- Strategy names live in `names`, keyed by strategy id, and always override the
-  default. The builder's strategy defaults to `<symbol> strategy`; the sample
-  strategies default to the names in `src/data/mock.ts`. Clearing a name
-  restores the default rather than leaving the strategy blank. Name a strategy
-  in the Builder, or rename any of them from its card on the Strategies page.
-- `src/state/backtest.ts` — seeded, deterministic simulated backtest.
+- `src/state/useApp.ts` — all app state and derived view-model. Screens are
+  presentational.
+- `src/state/strategy.ts`, `strategyValidate.ts`, `strategyStore.ts`,
+  `lifecycle.ts` — the strategy model, whole-spec validation, persistence
+  (`localStorage` key `nct.strategies`) and the draft → paper run → paper
+  complete → live lifecycle.
+- `src/state/usePaperRunner.ts` — steps running paper and live runs.
+- `src/engine/` — pure, deterministic engine: indicators, condition evaluator,
+  market calendar, fixture feed, sizing, costs, pre-trade checks and
+  `stepPaperRun` / `buildReport`.
+- `src/data/instruments.ts` — the instrument list (the only source for symbol
+  validation); `src/data/mock.ts` — sample strategies and notifications.
 - `src/lib/theme.ts` — design tokens (colors, type families).
 - `src/components/ui.tsx` — shared primitives (fields, segmented controls,
   toggles, stat tiles, sentence renderer).

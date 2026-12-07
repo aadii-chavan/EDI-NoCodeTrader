@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { STRATS } from '../data/mock'
+import { SAMPLE_STRATEGIES } from '../data/mock'
 import {
   COMPARATORS, INDICATORS, conditionsSentence, defaultCondition, defaultOperand, defaultRule,
-  hashConditions, indicatorLabel, parseNum, validateCondition,
+  hashJson, indicatorLabel, parseNum, validateCondition,
 } from './conditions'
 import type { Comparator, Condition, StrategyCondition } from './conditions'
+import { strategySentence } from './strategy'
 
 const read = (c: StrategyCondition | StrategyCondition[], joins: ('AND' | 'OR')[] = []) =>
   conditionsSentence(Array.isArray(c) ? c : [c], joins)
@@ -190,27 +191,26 @@ describe('sentences', () => {
 })
 
 describe('sample strategies', () => {
-  it('are valid and survive a JSON round trip unchanged', () => {
-    for (const s of STRATS) {
-      for (const c of s.conditions) expect(validateCondition(c)).toEqual([])
-      expect(JSON.parse(JSON.stringify(s.conditions))).toEqual(s.conditions)
+  it('have valid conditions that survive a JSON round trip unchanged', () => {
+    for (const s of SAMPLE_STRATEGIES) {
+      for (const c of s.spec.conditions) expect(validateCondition(c)).toEqual([])
+      expect(JSON.parse(JSON.stringify(s.spec))).toEqual(s.spec)
     }
   })
 
   it('generate their sentences from conditions', () => {
-    const text = (i: number) => STRATS[i].sentence.map(p => p.t).join('')
+    const text = (i: number) => strategySentence(SAMPLE_STRATEGIES[i].spec).map(p => p.t).join('')
     expect(text(0)).toBe('When RELIANCE price crosses above its EMA(20) on the daily chart, buy a volatility-adjusted quantity of RELIANCE, risking no more than ₹20,000 on the trade.')
     expect(text(1)).toMatch(/^When TCS RSI\(14\) is below 32 on the 15-minute chart, /)
   })
 })
 
-describe('hashConditions', () => {
+describe('hashJson', () => {
   it('ignores key order and changes with content', () => {
     const a = priceVsEma('crosses_above')
     // Same content, keys inserted in reverse order.
     const reordered = Object.fromEntries(Object.entries(a).reverse()) as Condition
-    expect(hashConditions([reordered])).toBe(hashConditions([a]))
-    expect(hashConditions([{ ...a, timeframe: '1h' }])).not.toBe(hashConditions([a]))
-    expect(hashConditions([a, a], ['AND'])).not.toBe(hashConditions([a, a], ['OR']))
+    expect(hashJson([reordered])).toBe(hashJson([a]))
+    expect(hashJson([{ ...a, timeframe: '1h' }])).not.toBe(hashJson([a]))
   })
 })

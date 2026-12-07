@@ -640,9 +640,10 @@ function ActionStep({ app }: { app: App }) {
               }}
             />
             <div style={{ font: `500 13px/1.6 ${F.body}`, color: C.soft, maxWidth: 560 }}>
-              Quantity is computed at signal time from the stock's 14-day realised volatility, then
-              capped so a single trade can never risk more than your maximum. Quieter stocks get a
-              larger quantity; volatile stocks get a smaller one.
+              Quantity is computed at signal time: as many shares as your risk ceiling allows (at
+              your stop-loss distance, or at full value with no stop), reduced when volatility (ATR)
+              is above its recent average. It is never increased, and a trade that can't fit is
+              rejected rather than resized.
             </div>
           </div>
         )}

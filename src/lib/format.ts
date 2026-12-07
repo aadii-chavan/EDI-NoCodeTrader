@@ -33,7 +33,3 @@ export function inr(n: number): string {
 export function priceOf(sym: string): number {
   return findInstrument(sym)?.refPrice ?? 1000
 }
-
-export function clockNow(): string {
-  return new Date().toLocaleTimeString('en-IN', { hour12: false })
-}

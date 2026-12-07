@@ -489,11 +489,6 @@ export function hashJson(value: unknown): number {
   return (h >>> 0) % 2147483646 + 1
 }
 
-/** Hash of a condition list and its joins. */
-export function hashConditions(conds: StrategyCondition[], joins: Join[] = []): number {
-  return hashJson({ conds, joins })
-}
-
 /* ──────────────────────────── sentences ──────────────────────────── */
 
 /** One run of a plain-language sentence; `pill` marks a user-chosen value. */
@@ -597,14 +592,3 @@ export function conditionsSentence(conds: StrategyCondition[], joins: Join[]): S
   return parts
 }
 
-/** Short label for what a condition is waiting for, e.g. "₹2,850", "EMA(20)", "2× average volume(20)". */
-export function triggerLabel(c: StrategyCondition): string {
-  if (c.kind === 'compare') return fmtNum(c.pct, null) + '%'
-  if (c.right.kind === 'value') {
-    return COMPARATORS.find(x => x.id === c.comparator)?.pct
-      ? fmtNum(c.right.value, null) + '%'
-      : fmtNum(c.right.value, valueKindOf(c.left))
-  }
-  const m = c.right.multiplier
-  return (m !== undefined && m !== 1 ? fmtNum(m, null) + '× ' : '') + indicatorLabel(c.right)
-}

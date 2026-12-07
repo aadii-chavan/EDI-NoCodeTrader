@@ -1,10 +1,11 @@
 # The Strategy Builder
 
 Everything about the Strategy Builder in NoCodeTrader: what the user sees, how each control
-behaves, the data model underneath, validation, the plain-English sentence, the simulated
-backtest, the draft → live lifecycle, and the current limitations.
+behaves, the data model underneath, validation, the plain-English sentence, the paper run
+that replaced the simulated backtest, the draft → paper run → live lifecycle, and the current
+limitations.
 
-*Written 7 Dec 2026 from the code at commit `f477f14` plus the Live Monitor dropdown.*
+*Updated 7 Dec 2026 for the paper-run workflow.*
 
 ---
 
@@ -16,12 +17,14 @@ dropdowns and number boxes, without writing code:
 > **When** *something happens on a stock* → **do** *buy or sell* → **exit** *at a profit or
 > loss* → **never risk more than** *₹X per trade*.
 
-The builder shows the rule back as a sentence, runs a simulated backtest, and lets the user
-**activate** it. Activating sends it to the Live Monitor and locks it against edits.
+The builder shows the rule back as a sentence, validates the whole strategy, and runs it as a
+**paper run**: the real rule logic evaluated on live-style market data with simulated fills,
+for at least **3 trading days**. Only a completed paper run of that **exact** strategy unlocks
+**Activate**. Activating sends it to the Live Monitor and locks it against edits.
 
-Everything is front-end only: the backtest is a seeded simulation, and nothing is saved to a
-server. The entry conditions, however, are stored as **engine-ready JSON** (see §5), designed
-to be sent unchanged to a future backend.
+Strategies are saved in the browser (`localStorage`, key `nct.strategies`); there is no server
+yet. Market data comes from a deterministic fixture feed behind a `MarketFeed` interface, so a
+broker feed can replace it. The whole strategy is **engine-ready JSON** (`StrategySpec`, §5).
 
 **URL:** `#/builder` · **Nav label:** "Strategy Builder" · **Page title:** "Strategy Builder · NoCodeTrader"
 
@@ -31,15 +34,20 @@ to be sent unchanged to a future backend.
 
 | File | What it holds |
 | --- | --- |
-| `src/screens/Builder.tsx` | The whole builder UI (presentational only): header, condition cards, steps 2–3, risk ceiling, preview, actions, backtest panel, compliance rail |
-| `src/state/useApp.ts` | Builder state (`AppState`) and the view-model: per-condition fields, options, errors and handlers; the preview sentence; backtest view; lifecycle actions |
+| `src/screens/Builder.tsx` | The whole builder UI (presentational only): header, condition cards, steps 2–3, risk ceiling, preview, validation issues, lifecycle actions, paper-run status/report, compliance rail |
+| `src/state/useApp.ts` | Builder form state and the view-model: per-condition fields, options, errors and handlers; preview sentence; validation; lifecycle actions; paper progress and report |
+| `src/state/strategy.ts` | **The strategy model**: `StrategySpec`, `Strategy`, `specHash`, `defaultSpec`, `strategySentence`, and pure helpers (`createStrategy`, `duplicateStrategy`, `renameStrategy`, `updateSpec`, `removeStrategy`) |
+| `src/state/strategyValidate.ts` | `validateSpec()`: whole-strategy errors and warnings |
+| `src/state/strategyStore.ts` | `StrategyRepo` interface; guarded, versioned `localStorage` and in-memory implementations |
+| `src/state/strategyForm.ts` | Builder form ↔ `StrategySpec` (`formFromSpec`, `specFromForm`) |
+| `src/state/lifecycle.ts` | `transition()`, `canStartPaper`, `canActivate`, `isLocked` |
+| `src/state/usePaperRunner.ts`, `paperClock.ts` | Advances running paper/live runs; dev-only `?paperSpeed=N` |
 | `src/state/conditions.ts` | **The condition model**: types, indicator and comparator registries, defaults, compatibility rules, validation, canonical JSON + hash, sentence generator |
 | `src/state/condEdit.ts` | Pure editing helpers on a condition *draft*: numeric text handling, picking indicators, comparators, right operand, lines, timeframe, symbols; remembered values |
-| `src/state/backtest.ts` | `makeBacktest()`: deterministic simulated backtest |
-| `src/state/types.ts` | `CondDraft`, `Backtest`, `BtStat`, `BtTrade`, builder fields of `AppState` |
-| `src/data/mock.ts` | Stock list (`SYMS`), weekdays (`DAYS`), sample strategies written in the same condition shape |
+| `src/engine/*` | The paper-run engine (pure): indicators, evaluator, sizing, costs, compliance checks, market calendar, fixture feed, `stepPaperRun`, `buildReport` (§10) |
+| `src/data/instruments.ts` | The instrument list: the only source for symbol lookup and validation |
+| `src/data/mock.ts` | Sample strategies (as `Strategy` objects) and demo notifications |
 | `src/components/ui.tsx` | Shared controls: `TextField`, `SelectField`, `Segmented`, `Toggle`, `Sentence`, `PrimaryBtn`, `LinkBtn`, `StatTile`, `BackLink` |
-| `src/state/conditions.test.ts`, `condEdit.test.ts` | Unit tests for the model and editing helpers |
 
 **Pattern:** `Builder.tsx` contains no logic. It renders what `useApp` hands it (`app.conds`,
 `app.previewParts`, `app.canActivate`, …) and calls the handlers it's given.
@@ -52,34 +60,41 @@ Two columns on wide screens: the form on the left, a 320 px **compliance rail** 
 (sticky). Below **1000 px** wide the rail moves underneath the form.
 
 1. **"← All strategies"** back link
-2. **Header**: big "Strategy / Builder" title, a status chip (**Draft** grey, or **Activated**
-   green) and a state note:
-   - Draft: *"Not saved. Nothing runs until you activate it."*
+2. **Header**: big "Strategy / Builder" title, a status chip and a state note per status:
+   - Draft: *"Draft. Run it on paper for 3 trading days before it can go live."*
+   - Paper run: *"Paper run in progress. Fields are locked until it finishes or you stop it."*
+   - Paper complete: *"Paper run complete. Review the report, then activate."*
    - Live: *"Live. Fields are locked while the strategy is running."*
+   - Paused: *"Paused. Resume it from the Live Monitor."*
 3. **Strategy name** field (optional)
-4. **Stale-backtest banner** (amber) when the strategy changed after a backtest:
-   *"Strategy changed — backtest results may be outdated. Re-run the backtest before activating."*
+4. **Changed-since-paper-run banner** (amber) when a draft's spec no longer matches its kept
+   paper run: *"Strategy changed since its paper run. Run it on paper again before activating,
+   or restore the tested version."*
 5. **Step 01 · When this happens** (entry conditions + time window)
 6. **Step 02 · Do this** (action)
 7. **Step 03 · optional · Exit rules**
 8. **Maximum risk per trade** (dark panel)
 9. **Plain-language preview · updates live**
-10. **Actions**: Run Backtest / Activate Strategy / Edit Strategy / Open Live Monitor →
-11. **Backtest results** (once a backtest has run)
-12. **Compliance rail** (right column)
+10. **Validation issues** (plain text): errors in red, warnings as notes
+11. **Actions**: Start paper run / Stop paper run / Activate Strategy / Edit Strategy / Open Live Monitor →
+12. **Paper-run status and report** (plain text, once a paper run exists)
+13. **Compliance rail** (right column)
+
+The validation, actions and paper-run blocks are deliberately plain text for now; a later UI
+pass will design them.
 
 ---
 
 ## 4. Every control, in detail
 
 ### 4.1 Strategy name
-- Free text, optional. Stored in `names['builder']`.
+- Free text, optional. Stored on the strategy (`Strategy.name`), not in the spec.
 - Placeholder and fallback: **`<action symbol> strategy`** (e.g. "RELIANCE strategy"), or
   "Untitled strategy" if the action symbol is empty.
 - Helper text: blank → *"Leave blank and it will be called "RELIANCE strategy"."*;
   filled → *"Used on the Live Monitor tab and anywhere this strategy is listed."*
-- **Renaming does not mark the backtest stale** (it's metadata), and it stays editable even
-  while the strategy is live.
+- **Renaming is allowed in any status** (it's metadata) and doesn't change `specHash`, so it
+  never blocks activation.
 
 ### 4.2 Step 01: When this happens
 
@@ -150,11 +165,14 @@ stock, joined with AND.
 ### 4.3 Step 02: Do this
 - **Order side**: BUY (default) / SELL.
 - **Stock symbol · auto-filled from condition**: free text, follows condition 1's symbol
-  until edited directly (and is overwritten again if condition 1's symbol changes).
-- **Position size**:
-  - **Auto-size** (default) explains: quantity is computed at signal time from the stock's
-    14-day realised volatility, capped so one trade can never risk more than the maximum.
-  - **Fixed quantity** shows a **Quantity (shares)** box (default 25).
+  until edited directly (and is overwritten again if condition 1's symbol changes). It must
+  be a listed instrument (validation error otherwise).
+- **Position size** (the exact rules are in §10.4):
+  - **Auto-size** (default): as many shares as the risk ceiling allows at the stop-loss
+    distance (or at full value with no stop), reduced when ATR is above its 20-bar average.
+    Never increased; a trade that can't fit is rejected, not resized.
+  - **Fixed quantity** shows a **Quantity (shares)** box (default 25). Must be a whole
+    number ≥ 1; a signal is rejected if that quantity would breach the risk ceiling.
 
 ### 4.4 Step 03 · optional: Exit rules
 - **"+ Add exit rule"** / **"– Hide exit rules"** shows or hides the panel (hidden by default).
@@ -162,7 +180,8 @@ stock, joined with AND.
   - **Take profit at** `4` %. Off: *"No profit target — the position runs until your exit
     condition or square-off."*
   - **Stop loss at** `2` %. Off: *"No stop order. Your per-trade maximum still applies at entry."*
-- Exit rules only count (and only appear in the sentence) while the panel is **shown**.
+- Exit rules follow their **own toggles**, whether or not the panel is shown. Hiding the panel
+  is display only. Enabled values must be between 0.01 % and 100 %.
 
 ### 4.5 Maximum risk per trade
 - Dark panel tagged **"Hard ceiling · cannot be bypassed"**.
@@ -171,7 +190,8 @@ stock, joined with AND.
   the signal is rejected and logged — not resized silently, not queued for later."*
 - **Quick select**: ₹1,000 · ₹2,500 · ₹5,000 · ₹10,000 · ₹25,000.
 - Note: *"At ₹5,000 per trade, a full stop-out costs roughly 1.0% of a ₹5,00,000 account."*
-  (The ₹5,00,000 account size is fixed in code.)
+  The account is the spec's `paperCapital` (default ₹5,00,000, not editable in the UI yet).
+- Must be more than ₹0 and no more than the paper capital.
 
 ### 4.6 Plain-language preview
 The whole strategy as one sentence, updated on every keystroke. User-chosen values appear as
@@ -189,25 +209,32 @@ Full rules in §7.
 ### 4.7 Actions
 | Button | Shown when | Does |
 | --- | --- | --- |
-| **Run Backtest** | Draft | Runs `makeBacktest`. Disabled while any condition has an error, with *"Fix the highlighted condition fields to run a backtest."* |
-| **Activate Strategy** | Draft, a backtest exists, and it isn't stale | Goes live (§9) |
-| **Edit Strategy** | Live | Back to draft so fields unlock |
+| **Start paper run** | Draft | Starts a paper run bound to this spec's hash (§9). Disabled while there are validation errors, with the first reason shown in red |
+| **Stop paper run** | Paper run in progress | Stops and **discards** the run; back to draft |
+| **Watch in Live Monitor →** | Paper run in progress | Opens the monitor on this strategy |
+| **Activate Strategy** | Paper complete (or a draft whose kept paper run matches the spec again) and `canActivate` | Goes live and gets an Algo-ID (§9) |
+| **Edit Strategy** | Paper complete or Live | Back to draft so fields unlock; the paper run is kept |
 | **Open Live Monitor →** | Live | Opens `#/monitor` on this strategy |
 
-### 4.8 Backtest results
-- Eyebrow **"Simulated"**, title **"Backtest results"**, and a range switch:
-  **1 month · 3 months (default) · 6 months · 1 year**. Switching range re-runs immediately.
-- **5 stat tiles**: Total trades · Win rate · Net P&L (green/red) · Avg profit / trade ·
-  Max drawdown. Each has a large faint "ghost" digit behind it (`?ghost=0` hides it).
-- **Simulated equity curve** (SVG) with the **largest losing trade** marked by a red dot.
-- **Recent simulated trades**: 5 rows, e.g. *"12 Sep · Bought RELIANCE on trigger · closed for +₹1,500"*.
-- Disclaimer: results are simulated, not real trades, no guarantee of future performance.
+A refused action leaves its reason under the buttons (`notice`).
+
+### 4.8 Paper-run status and report
+- While running: *"Paper run in progress: day 1 of 3 · 128 checks · 4 signals · 2 rejections ·
+  1 trades · holding 12 × TCS"*.
+- When complete, the report (from `buildReport`): verdict and message, trading days, checks,
+  signals, rejections, trades, win rate, net P&L after costs, average per trade, max drawdown,
+  worst trade, and a *small sample* note under 10 trades. Verdicts:
+  - **ready**: net P&L ≥ 0 after costs
+  - **net_loss**: lost money after costs (activation is still allowed; review first)
+  - **no_signals**: no trades (conditions never matched, or every signal was rejected)
+  - **too_few_days**: fewer than 3 full trading days
 
 ### 4.9 Compliance rail (right column)
 - **"Compliance · read only"**, *"Managed by your broker. Not editable here."*
   - Broker account **ZR••••4471** · Static IP whitelist **49.36.•••.112 · verified** ·
-    Two-factor authentication **Active · TOTP** · Algo-ID **"issued on activation"**
-    (grey dot), or **NCT-4471-XG** (green) once live.
+    Two-factor authentication **Active · TOTP** · Algo-ID **"issued on activation (n/a in
+    paper runs)"** (grey dot), or the strategy's own Algo-ID (green, e.g. `NCT-5821-KQ`) once live.
+  - The broker dot turns grey when the broker connection is down (pre-trade checks then fail).
 - A **"100%"** card: *"of signals — executed or rejected — are written to the permanent audit
   log before any order leaves this device."* with a **View audit log** link (`#/audit`).
 
@@ -236,9 +263,35 @@ type CompareCondition = {     // "Compare two stocks"
 }
 
 type StrategyCondition = Condition | CompareCondition
-type Join = 'AND' | 'OR'      // joins[k] sits between condition k and k+1
+type Join = 'AND' | 'OR'      // one join for the whole strategy
 type Timeframe = '1m' | '5m' | '15m' | '1h' | '1D'
 ```
+
+The conditions sit inside the whole-strategy spec (`strategy.ts`):
+
+```ts
+type StrategySpec = {
+  entryMode: 'condition' | 'immediate'   // 'immediate' is model-only; the builder doesn't offer it
+  conditions: StrategyCondition[]        // max 3
+  join: 'AND' | 'OR'
+  window: null | { start: 'HH:MM'; end: 'HH:MM'; days: number[] }   // days: 0 = Sun … 6 = Sat
+  action: { side: 'BUY' | 'SELL'; symbol: string; sizing: { mode: 'auto' } | { mode: 'fixed'; qty: number } }
+  exits: { takeProfitPct: number | null; stopLossPct: number | null }  // null = off
+  riskCeiling: number                    // ₹ per trade
+  paperCapital: number                   // ₹, default 5,00,000
+}
+
+type Strategy = {
+  id: string; name: string; spec: StrategySpec
+  status: 'draft' | 'paper_running' | 'paper_complete' | 'live' | 'paused'
+  paper: PaperRun | null     // latest paper run (kept after edits)
+  live: PaperRun | null      // the run behind a live/paused strategy
+  algoId: string | null; createdAt: number; updatedAt: number
+}
+```
+
+`specHash(spec)` is a 31-bit FNV-1a of the canonical (key-sorted) JSON of the **entire** spec;
+the name is not part of it.
 
 No Dates, functions or NaN, so a strategy's conditions can be sent to a backend as-is.
 `normalizeExtras()` makes sure the JSON only carries `lookback` / `tolerancePct` when the
@@ -258,7 +311,7 @@ Example (the WIPRO sample strategy):
     "right": { "kind": "indicator", "indicator": "vwap", "params": {} } }
 ]
 ```
-with `joins: ["AND"]`.
+with `join: "AND"`.
 
 ### 5.2 Indicator registry (`INDICATORS`)
 
@@ -348,17 +401,18 @@ type CondDraft = {
 - **Fixed value** fills a sensible level: the default rule's value, else the stock price
   (price scale), 50 (percent), 1,00,000 (volume) or 0.
 - Raw text for inputs that no longer exist is dropped when the structure changes.
-- **Removing** condition *i* removes the join before it, so the remaining AND/OR stay
-  correct. Condition 1 can't be removed.
-- **Any edit to conditions, side, size, exits, risk or time window marks an
-  existing backtest stale.** Renaming does not.
+- **One join** for the whole strategy: every AND/OR control shows and sets the same value.
+  Condition 1 can't be removed.
+- **Every form edit is written to the selected draft's spec** (`specFromForm` → `updateSpec`).
+  Edits are ignored unless the strategy is a draft. If the spec then differs from the kept
+  paper run, activation is blocked until it matches again.
 
 ---
 
 ## 7. Validation (`validateCondition` + `draftIssues`)
 
-Errors appear in red under the field they belong to, and **Run Backtest** is disabled until
-every condition is clean.
+Errors appear in red under the field they belong to, and **Start paper run** is disabled
+until every condition is clean and the whole spec validates (§7.1).
 
 | Rule | Message |
 | --- | --- |
@@ -380,8 +434,27 @@ every condition is clean.
 | Compare: second stock empty / same as first | Pick a second stock. / Pick two different stocks. |
 | Compare: % outside 0.01–100 | Range message |
 
-**Not validated** (see §11): action symbol, fixed quantity, take-profit / stop-loss %, risk
-amount (0 allowed), and the time window (start after end, or no days selected).
+### 7.1 Whole-strategy validation (`validateSpec`)
+
+Returns `{ path, severity, message }[]`. Errors block a paper run and activation.
+
+| Errors | Path |
+| --- | --- |
+| Any condition error above | `conditions.N.<field>` |
+| A condition symbol (or second stock) not in the instrument list | `conditions.N.symbol` / `.symbol2` |
+| Action symbol empty or not listed | `action.symbol` |
+| Fixed quantity not a whole number ≥ 1 | `action.sizing.qty` |
+| Take-profit / stop-loss enabled but outside 0.01–100 % | `exits.takeProfitPct` / `exits.stopLossPct` |
+| Risk ceiling ≤ 0, or above the paper capital | `riskCeiling` |
+| Paper capital ≤ 0 | `paperCapital` |
+| Window start not before end, bad HH:MM, or no days | `window.*` |
+| More than 3 conditions, or none in condition mode | `conditions` |
+
+| Warnings | |
+| --- | --- |
+| Two "crosses" conditions joined with AND (rarely true on the same bar) | `join` |
+| Every condition on Daily: about 3 checks in a 3-day run | `conditions` |
+| Mixed timeframes: evaluated at the fastest one | `conditions` |
 
 ---
 
@@ -402,123 +475,150 @@ Built from the model in `conditions.ts` (`conditionsSentence`, `conditionParts`,
 - **Timeframe:** if every condition uses the same one, it's said once at the end ("on the daily
   chart"); otherwise each condition names its own.
 - Then: time window (if on) → action (buy/sell, "a volatility-adjusted quantity" or "N
-  shares", symbol) → "risking no more than ₹X on the trade" → exits (if the panel is open and
-  at least one is on).
+  shares", symbol) → "risking no more than ₹X on the trade" → exits (whichever are on).
 
-The same generator writes the sample strategies' sentences on the Strategies page, and the
-Live Monitor shows the builder's sentence.
+`strategySentence(spec)` in `strategy.ts` writes the whole sentence; the builder preview, the
+Strategies cards and the Live Monitor all use it.
 
 ---
 
-## 9. Lifecycle: draft → backtest → live
+## 9. Lifecycle: draft → paper run → paper complete → live
 
 ```
- Draft ──Run Backtest──▶ Draft + results ──Activate──▶ Live (locked)
-   ▲          ▲                │ any edit                 │
-   │          └── re-run ◀── stale ◀──┘                   │
-   └────────────────────── Edit Strategy ◀────────────────┘
+ draft ──start paper──▶ paper_running ──(engine: 3 trading days)──▶ paper_complete ──activate──▶ live ◀──▶ paused
+   ▲  ◀──────stop (run discarded)──────┘                                  │                      │
+   └──────────────────────────────── edit (paper run kept) ◀──────────────┴──────────────────────┘ (from live)
 ```
 
-- **Run Backtest** stores `bt` and clears `stale`.
-- **Any edit** sets `stale` (only if a backtest exists). The amber banner appears and
-  **Activate is hidden** until you re-run.
-- **Activate Strategy** sets `status: 'live'`, assigns Algo-ID **NCT-4471-XG**, and selects
-  this strategy in the Live Monitor.
-- **While live**, every input, select, toggle, segmented control, day button, AND/OR switch
-  and risk preset is **disabled**, and edit handlers ignore changes. (The name field and the
-  show/hide exit-rules button stay usable.)
-- **Edit Strategy** returns to draft (Algo-ID and results are kept). Changing anything
-  then makes the backtest stale again.
+`transition(strategy, action, ctx)` in `lifecycle.ts` is pure and returns the strategy
+unchanged, with a reason, when an action isn't allowed.
+
+- **draft → paper_running** (Start paper run): needs zero validation errors. Creates a
+  `PaperRun` bound to `specHash(spec)`.
+- **paper_running → draft** (Stop paper run): discards the run.
+- **paper_running → paper_complete**: only via the engine, when the run has
+  `tradingDaysCompleted ≥ max(target, 3)`.
+- **paper_complete → live** (Activate): requires a complete paper run whose `specHash` equals
+  the current spec's, ≥ 3 trading days and zero validation errors. Assigns an Algo-ID and starts
+  a live run.
+- **live ↔ paused**: pause / resume from the Live Monitor. Resuming continues from now; the
+  paused period isn't caught up.
+- **live or paper_complete → draft** (Edit Strategy): allowed. The paper run is kept, but
+  activation stays blocked until the spec's hash matches it again, so restoring the exact
+  tested spec lets you re-activate without another run.
+- **Locked** (`isLocked`): paper_running, live and paused; `updateSpec` ignores them. The
+  builder form is also read-only for paper_complete until you press Edit.
 
 **In the rest of the app**
-- **Live Monitor**: the builder's strategy is always the first entry in the strategy dropdown.
-  It's shown as *Draft* until activated, with the builder's sentence, the trigger from
-  condition 1, and a sample position (18 shares @ ₹2,851.40). "Edit strategy" there returns
-  to the builder.
-- **Strategies page**: "New strategy" opens the builder. A *draft* sample card also opens the
-  builder, but it shows the builder's own strategy (see §11).
-- **Settings → Deactivate all** pauses the builder's strategy in the monitor too.
+- **Strategies page**: one card per strategy (status chip: Draft / Paper run / Paper done /
+  Active / Paused). "New strategy" creates a new draft. Drafts and paper-stage strategies open
+  in the builder with their own spec; live and paused ones open the Live Monitor.
+- **Live Monitor**: lists every strategy with a paper or live run. The decision feed, position,
+  P&L and chart come from that run's `PaperEvent`s and `PaperPosition`.
+- **Audit log**: every fill, exit and rejection from paper and live runs, with `mode: 'paper' | 'live'`.
+- **Settings → Deactivate all**: live runs stop trading (no catch-up afterwards).
 
 ---
 
-## 10. The simulated backtest (`backtest.ts`)
+## 10. The paper-run engine (`src/engine/`)
 
-No market data is evaluated. `makeBacktest(range, state)` produces a **deterministic** fake
-history:
+Pure and deterministic: no `Date.now()`, `Math.random()` or storage inside it. Time, market
+data and session state are passed in, so the same feed and inputs replay to identical events.
 
-- **Seed** = `months × 977 + risk + hash(conditions, joins)`. The hash is a 31-bit FNV-1a of the **canonical** (key-sorted) JSON, so the same
-  rule always gives the same picture and any condition change gives a different one.
-- **Number of trades** = `max(8, round(months × 7 + random × 5))`.
-- **Win probability** per trade = 52–67 % (so the reported win rate varies around that, e.g. 43 %).
-- **Each trade**: a win earns `risk × (0.28–0.83)`, a loss costs `risk × (0.22–0.72)`.
-- From that: equity curve (640×190 SVG), net P&L, average per trade, max drawdown (peak to
-  trough), and the index of the worst single trade (red dot).
-- **Recent trades**: 5 fixed dates (12 Sep, 10 Sep, 06 Sep, 03 Sep, 29 Aug); the 2nd and 5th
-  are losses. Amounts scale with risk, the verb follows side ("Bought" / "Sold"), and the
-  symbol follows the action symbol.
-- A risk of 0 is treated as ₹5,000.
+### 10.1 Market data (`feed.ts`, `market.ts`)
+- `MarketFeed`: `getBars(symbol, timeframe, count, atTime)` and `getQuote(symbol, atTime)`.
+  `FixtureFeed` generates a seeded 1-minute path per symbol and trading day (aggregated to
+  5m / 15m / 1h / 1D). A Kite feed can implement the same interface later.
+- Session **09:15–15:30 IST, Mon–Fri**, with a **stub** holiday list. Entries are rejected from
+  **15:00** (square-off window); open positions are force-closed at **15:15**.
+
+### 10.2 Indicators and evaluation (`indicators.ts`, `evaluate.ts`)
+- All 12 registry indicators as bar-aligned series with `null` during warm-up: price, volume,
+  average volume, SMA, EMA, RSI (Wilder), MACD (3 lines), Bollinger Bands (population SD),
+  SuperTrend, VWAP (resets each session), ATR (Wilder), Stochastic. `warmupBars()` says how much
+  history each needs.
+- **Events** (crosses above/below) compare bar *i−1* with *i*: true only on the flip bar.
+  **States** are judged on bar *i*. Any warm-up value makes a condition false.
+- `explainCondition` also returns a reason, e.g. *"RSI(14) was 28.4, below your 30."*
+
+### 10.3 Stepping a run (`paper.ts`)
+`stepPaperRun(run, spec, feed, now)` walks minute by minute from the run's cursor to `now`,
+only while the market is open:
+1. **Exits** on an open position, every minute: take-profit, stop-loss (against the quote),
+   and square-off at 15:15.
+2. On **evaluation minutes** (each completed bar of the strategy's fastest timeframe; daily-only
+   strategies at 14:30) the pipeline runs, each step an event with a reason:
+   **Scan → Signal → Validation → Sizing → Compliance → Simulated fill**.
+3. **Rejections** are events too: outside your time window, square-off window, duplicate within
+   30 s, position already open (one per strategy, no pyramiding), risk ceiling breach, quantity
+   below one share, not enough capital, failed pre-trade check, no quote.
+4. At 15:30 a day counts if the run was running at the open (full sessions only). The run
+   completes after `max(targetTradingDays, 3)` days.
+
+### 10.4 Sizing (`sizing.ts`)
+```
+riskPerShare = price × (stop-loss on ? stopLossPct / 100 : 1)   // no stop: the ceiling caps trade value
+maxQtyByRisk = floor(riskCeiling / riskPerShare)
+Auto:  finalQty = floor(min(maxQtyByRisk × avgATR / currentATR, maxQtyByRisk))   // ATR(14), avg of last 20
+Fixed: reject if qty × riskPerShare > riskCeiling
+```
+Never resizes silently. Returns `{ baseQty, atrRatio, maxQtyByRisk, finalQty, reason }`.
+
+### 10.5 Fills, costs and compliance
+- Fill at the quote right after the signal bar, ± **0.05 %** slippage (`SLIPPAGE_PCT`).
+- Costs per leg in `costs.ts`, all labelled assumptions: brokerage min(₹20, 0.03 %), STT 0.025 %
+  (sell), exchange 0.00297 %, SEBI ₹10/crore, stamp 0.003 % (buy), GST 18 %. Net P&L is after costs.
+- `preTradeChecks` (broker active, static IP, 2FA, Algo-ID) is shared with live mode; in paper
+  mode Algo-ID reads **"n/a (paper)"**.
+
+### 10.6 Running in the app (`usePaperRunner.ts`)
+Every second the runner advances the clock and steps every running paper run and live run.
+With the dev-only **`?paperSpeed=N`**, time runs N× faster and closed-market periods are skipped
+(e.g. `?paperSpeed=600` finishes a 3-day run in about two minutes).
 
 ---
 
 ## 11. Known limitations and quirks
 
-**By design (prototype scope)**
-- Only **one** builder strategy exists. It's kept in memory and **lost on refresh**. Nothing
-  is saved to `localStorage` or a server.
-- **"New strategy" doesn't create a new strategy.** It opens the same single builder
-  strategy without resetting it.
-- **Sample strategies can't be edited.** Clicking the *ICICI Band Reversion* draft opens the
-  builder with the builder's own rule, not ICICI's conditions.
-- **The backtest is a simulation**, not an evaluation of the rule against price history.
-- Only 6 stocks in the autocomplete. Free-typed symbols are accepted, priced at ₹1,000.
-- How AND / OR combine when mixed (e.g. A and B or C) isn't defined; the sentence just
-  reads left to right.
-
-**Quirks worth fixing**
-- The backtest seed ignores **side, sizing, exit rules and the time window**. Changing them
-  marks the backtest stale, but re-running gives identical numbers.
-- **Switching the backtest range** while the backtest is stale refreshes the results but
-  keeps the stale flag, so Activate stays hidden until *Run Backtest* is pressed.
-- The range switch also re-runs without checking whether the conditions are valid.
-- **Exit rules only apply while their panel is shown.** Hiding the panel silently removes
-  take-profit / stop-loss from the strategy.
-- **No validation** on fixed quantity, take-profit / stop-loss %, action symbol, risk amount
-  (₹0 allowed) or the time window (start after end, no days).
-- The compliance rail always shows **ZR••••4471** (Zerodha), even if another broker was
-  connected. Settings shows the right prefix.
+- **Market data is a fixture.** The fixture feed's days are independent seeded paths, not real
+  prices. Live strategies also trade through the paper engine (simulated fills) until a broker
+  integration exists.
+- The holiday list is a **stub**; replace it with the exchange's published calendar.
+- A real-time paper run takes **3 real trading days** (use `?paperSpeed` in development).
+- Strategies live in this browser's `localStorage` only; there's no server or sync.
+- Only 6 instruments. Free-typed symbols outside the list are rejected by validation.
+- There's no UI to delete or duplicate a strategy yet (the model helpers exist).
+- Validation issues, paper progress and the report are plain text until the UI pass.
+- The compliance rail always shows **ZR••••4471** (Zerodha), even if another broker is connected.
 - A new condition always starts on the **Daily** timeframe rather than copying condition 1's.
-- The risk-percentage note assumes a fixed ₹5,00,000 account.
-- Algo-ID is always NCT-4471-XG, and the Live Monitor position for the builder's strategy is fixed.
+- Paper capital is fixed at the default ₹5,00,000 (not editable in the UI).
 
 ---
 
 ## 12. Tests
 
-`npm test` (Vitest), 80 tests across the app. The builder-related ones:
+`npm test` (Vitest). The builder- and engine-related files:
 
-- **`conditions.test.ts`**: documented defaults per indicator; smart default rules;
-  validation (ranges, whole numbers, missing params/lines, MACD slow > fast, VWAP on Daily,
-  symbol required, percent moves, converges with, scale mismatch, identical sides, 0–100
-  levels, compare conditions, number parsing); sentences (value formatting, lines and
-  multipliers, per-condition timeframes, repeated symbols, compare wording); sample
-  strategies are valid, survive a JSON round trip, and generate their sentences.
-- **`condEdit.test.ts`**: smart defaults when the left side changes, remembered rules,
-  blank input kept out of the model, out-of-range params, right side adapting for percent
-  and converge comparators, distinct partner when both sides use the same indicator,
-  stale text dropped, VWAP flagged until an intraday timeframe is picked, compare-mode round trip.
+- **`conditions.test.ts`**, **`condEdit.test.ts`**: the condition model, validation,
+  sentences and editing helpers.
+- **`strategy.test.ts`**: `specHash` over the whole spec, the pure helpers, the store
+  (round trip, corrupt data, throwing storage) and `validateSpec` errors and warnings.
+- **`engine/indicators.test.ts`**: every indicator against hand-computed values, warm-up
+  counts, cross detection on the exact flip bar, event vs state, AND/OR, immediate mode.
+- **`engine/paper.test.ts`**: market calendar, signal bar and fill, every rejection reason,
+  stop / target / square-off and short exits, sizing cases, costs and slippage, compliance,
+  deterministic replay (one step or many), a 3-day run completing with a report.
+- **`lifecycle.test.ts`**: every transition rule, spec-hash re-activation, locking, the
+  form ↔ spec conversion, the paper clock and the runner.
 
-There are no UI/component tests for `Builder.tsx` itself.
+There are no component tests for `Builder.tsx` itself.
 
 ---
 
 ## 13. Suggested next steps for the builder
 
-1. **Persist strategies** (localStorage first, then a backend) and support many strategies:
-   real "New strategy", and opening sample/draft strategies in the builder.
-2. **Real backtest**: run the `StrategyCondition` JSON against historical OHLC data, and
-   include side, sizing, exits and the time window.
-3. **Validate the rest of the form**: quantity, TP/SL %, risk > 0, time window, action symbol.
-4. Keep exit rules when the panel is collapsed (or make collapse = "no exit rules" explicit).
-5. Define AND/OR precedence (or group conditions) and show it in the sentence.
-6. Fix the range-switch / stale interaction and the hard-coded broker prefix in the rail.
-7. Component tests for the builder (React Testing Library) and an e2e flow (Playwright).
+1. **UI pass** for validation issues, paper-run progress and the report (currently plain text).
+2. A real **broker feed** behind `MarketFeed` (Kite first) and real order placement for live mode.
+3. Delete / duplicate strategies from the UI; editable paper capital.
+4. Official exchange holiday calendar.
+5. Component tests for the builder and an e2e flow (Playwright) in CI.

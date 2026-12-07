@@ -71,8 +71,8 @@ function EmptyState({ app }: { app: App }) {
             margin: '18px auto 0', maxWidth: 430, font: `500 14px/1.7 ${F.body}`, color: C.muted,
           }}
         >
-          You haven't activated a strategy yet. Build one in the Strategy Builder, run a backtest,
-          then activate it — this screen will follow every decision it makes, second by second.
+          Nothing is running yet. Build a strategy, start a paper run, then activate it — this
+          screen follows every decision a paper run or live strategy makes.
         </p>
         <div
           style={{
@@ -101,7 +101,7 @@ function EmptyState({ app }: { app: App }) {
               letterSpacing: '.13em', textTransform: 'uppercase', color: C.ink,
             }}
           >
-            Preview with sample data
+            View strategies
           </HoverBtn>
         </div>
       </div>
