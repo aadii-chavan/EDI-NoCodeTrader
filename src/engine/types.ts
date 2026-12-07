@@ -18,11 +18,12 @@ export type RejectReason =
   | 'compliance'
   | 'no_quote'
 
-export type ExitReason = 'take-profit' | 'stop-loss' | 'square-off'
+/** manual_exit: closed by a pause/edit/deactivate; gap_exit: closed on reopening after the app was closed. */
+export type ExitReason = 'take-profit' | 'stop-loss' | 'square-off' | 'manual_exit' | 'gap_exit'
 
 export type PaperEventKind =
   | 'scan' | 'signal' | 'validation' | 'sizing' | 'compliance' | 'fill' | 'exit'
-  | 'reject' | 'session' | 'complete'
+  | 'reject' | 'session' | 'complete' | 'gap'
 
 export type PaperEvent = {
   /** Unique within a run: `${at}-${seq}`. */
@@ -83,6 +84,8 @@ export type PaperRun = {
    * bar; this latch is the guard against re-firing.
    */
   seenEventBars: (number | null)[]
+  /** IST midnight of a session the app was closed for part of: it doesn't count as a trading day. */
+  skipDay: number | null
   /** Next event sequence number. */
   seq: number
   events: PaperEvent[]

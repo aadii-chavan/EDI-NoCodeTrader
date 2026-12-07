@@ -67,6 +67,7 @@ export function createPaperRun(specHashValue: string, now: number, opts: {
     signals: 0,
     rejections: 0,
     seenEventBars: [],
+    skipDay: null,
     seq: 0,
     events: [],
     position: null,
@@ -101,6 +102,110 @@ function isEvaluationMinute(spec: StrategySpec, minuteOfDay: number): boolean {
   return since > 0 && since % TF_MINUTES[tf] === 0
 }
 
+/** Appends an event to a run copy (mutates `run`), and to `out` when given. */
+function emitTo(
+  run: PaperRun, out: PaperEvent[] | null, at: number, kind: PaperEvent['kind'], title: string, detail: string,
+  reason?: PaperEvent['reason'],
+) {
+  const e: PaperEvent = { id: `${at}-${run.seq}`, at, kind, title, detail, ...(reason ? { reason } : {}) }
+  run.seq += 1
+  run.events.push(e)
+  out?.push(e)
+}
+
+const EXIT_LABEL: Record<ExitReason, string> = {
+  'take-profit': 'Take-profit hit',
+  'stop-loss': 'Stop-loss hit',
+  'square-off': 'Squared off at 15:15',
+  manual_exit: 'Position closed manually',
+  gap_exit: 'Position closed after a gap',
+}
+
+/** Books the exit of the open position at `level` (before slippage); `how` explains where the level came from. Mutates `run`. */
+function closePositionIn(
+  run: PaperRun, spec: StrategySpec, out: PaperEvent[] | null, at: number, level: number, why: ExitReason, how: string,
+) {
+  const p = run.position
+  if (!p) return
+  const exitSide = p.side === 'BUY' ? 'SELL' : 'BUY'
+  const px = fillPrice(exitSide, level)
+  const exitCosts = orderCosts(exitSide, p.qty, px).total
+  const gross = (p.side === 'BUY' ? px - p.entryPrice : p.entryPrice - px) * p.qty
+  const costs = Math.round((p.entryCosts + exitCosts) * 100) / 100
+  const net = Math.round((gross - costs) * 100) / 100
+  const trade: PaperTrade = {
+    side: p.side, symbol: p.symbol, qty: p.qty, entryPrice: p.entryPrice, entryAt: p.entryAt,
+    exitPrice: px, exitAt: at, exitReason: why, grossPnl: Math.round(gross * 100) / 100, costs, netPnl: net,
+  }
+  // The ceiling bounds the planned loss; only a gap past the stop can break it.
+  const overCeiling = net < 0 && -net > spec.riskCeiling
+  if (overCeiling) trade.flag = 'ceiling_exceeded_by_gap'
+  run.trades = run.trades.concat(trade)
+  run.position = null
+  emitTo(run, out, at, 'exit', `${EXIT_LABEL[why]} — ${exitSide === 'SELL' ? 'sold' : 'bought back'} ${p.qty} × ${p.symbol} at ${money(px)}`,
+    `${how} ${money(level)} with ${exitSide === 'SELL' ? '−' : '+'}slippage. Gross ${signed(trade.grossPnl)}, costs ${money(costs)}, net ${signed(net)}.`
+    + (overCeiling ? ` The loss exceeded your ${money(spec.riskCeiling)} ceiling: the price gapped past the stop.` : ''), why)
+}
+
+/** The price an out-of-band close uses at `at`: the quote, or the last traded price when the market is shut. */
+function closeOutPrice(feed: MarketFeed, symbol: string, at: number, fallback: number): number {
+  return feed.getQuote(symbol, at) ?? feed.getBars(symbol, '1m', 1, at)[0]?.c ?? fallback
+}
+
+/**
+ * Closes the open position at the current price, booked into the run as an
+ * exit (manual_exit when the user pauses, edits or deactivates; gap_exit on
+ * reopening after the app was closed). Returns the run unchanged when flat.
+ */
+export function closeOutPosition(
+  input: PaperRun, spec: StrategySpec, feed: MarketFeed, at: number, why: 'manual_exit' | 'gap_exit', how: string,
+): PaperRun {
+  const p = input.position
+  if (!p) return input
+  const run: PaperRun = { ...input, events: input.events.slice(), cursor: Math.max(input.cursor, at) }
+  closePositionIn(run, spec, null, at, closeOutPrice(feed, p.symbol, at, p.entryPrice), why, how)
+  return run
+}
+
+/** The first minute after `t` the engine would act on: a session minute, or a session's 15:30 close. */
+export function firstEngineMinuteAfter(t: number): number {
+  const m0 = Math.floor(t / MINUTE_MS) * MINUTE_MS + MINUTE_MS
+  if (isTradingDay(m0)) {
+    const m = Math.floor(istParts(m0).minutes)
+    if (m >= MARKET_OPEN_MIN && m <= MARKET_CLOSE_MIN) return m0
+  }
+  return nextMarketOpen(m0)
+}
+
+/** True when stepping from `cursor` to `to` would process market time (anything the app could have missed). */
+export const missesMarketTime = (cursor: number, to: number) => firstEngineMinuteAfter(cursor) <= to
+
+const istStamp = (t: number) => {
+  const { dateKey, minutes } = istParts(t)
+  const m = Math.floor(minutes)
+  return `${dateKey} ${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')} IST`
+}
+
+/**
+ * The offline policy (no backfill): nothing is evaluated for the time the
+ * app was closed. One 'gap' event records the period, an open position is
+ * closed at the first price available on reopening (gap_exit), a session the
+ * gap cut into is marked so it doesn't count as a trading day, and the run
+ * continues from `to`.
+ */
+export function applyGap(input: PaperRun, spec: StrategySpec, feed: MarketFeed, to: number): PaperRun {
+  if (input.status !== 'running' || to <= input.cursor) return input
+  const run: PaperRun = { ...input, events: input.events.slice() }
+  emitTo(run, null, to, 'gap', 'App was closed — not evaluated',
+    `The app was closed from ${istStamp(input.cursor)} to ${istStamp(to)}. Nothing was evaluated in between, and a session it covered doesn't count as a trading day.`)
+  const p = run.position
+  if (p) closePositionIn(run, spec, null, to, closeOutPrice(feed, p.symbol, to, p.entryPrice), 'gap_exit', 'First price after reopening:')
+  const m = istParts(to).minutes
+  if (isTradingDay(to) && m >= MARKET_OPEN_MIN && m < MARKET_CLOSE_MIN) run.skipDay = istDayStart(to)
+  run.cursor = to
+  return run
+}
+
 export function stepPaperRun(
   input: PaperRun, spec: StrategySpec, feed: MarketFeed, now: number, opts: StepOptions = {},
 ): { run: PaperRun; newEvents: PaperEvent[] } {
@@ -108,12 +213,8 @@ export function stepPaperRun(
 
   const run: PaperRun = { ...input, events: input.events.slice(), trades: input.trades.slice() }
   const newEvents: PaperEvent[] = []
-  const emit = (at: number, kind: PaperEvent['kind'], title: string, detail: string, reason?: PaperEvent['reason']) => {
-    const e: PaperEvent = { id: `${at}-${run.seq}`, at, kind, title, detail, ...(reason ? { reason } : {}) }
-    run.seq += 1
-    run.events.push(e)
-    newEvents.push(e)
-  }
+  const emit = (at: number, kind: PaperEvent['kind'], title: string, detail: string, reason?: PaperEvent['reason']) =>
+    emitTo(run, newEvents, at, kind, title, detail, reason)
   const reject = (at: number, reason: RejectReason, title: string, detail: string) => {
     run.rejections += 1
     emit(at, 'reject', title, detail, reason)
@@ -121,30 +222,8 @@ export function stepPaperRun(
   const session = opts.session ?? SESSION_FIXTURE
   const sym = spec.action.symbol
 
-  /** Books the exit of the open position at `level` (before slippage); `how` explains where the level came from. */
-  const closePosition = (at: number, level: number, why: ExitReason, how: string) => {
-    const p = run.position
-    if (!p) return
-    const exitSide = p.side === 'BUY' ? 'SELL' : 'BUY'
-    const px = fillPrice(exitSide, level)
-    const exitCosts = orderCosts(exitSide, p.qty, px).total
-    const gross = (p.side === 'BUY' ? px - p.entryPrice : p.entryPrice - px) * p.qty
-    const costs = Math.round((p.entryCosts + exitCosts) * 100) / 100
-    const net = Math.round((gross - costs) * 100) / 100
-    const trade: PaperTrade = {
-      side: p.side, symbol: p.symbol, qty: p.qty, entryPrice: p.entryPrice, entryAt: p.entryAt,
-      exitPrice: px, exitAt: at, exitReason: why, grossPnl: Math.round(gross * 100) / 100, costs, netPnl: net,
-    }
-    // The ceiling bounds the planned loss; only a gap past the stop can break it.
-    const overCeiling = net < 0 && -net > spec.riskCeiling
-    if (overCeiling) trade.flag = 'ceiling_exceeded_by_gap'
-    run.trades.push(trade)
-    run.position = null
-    const label = why === 'take-profit' ? 'Take-profit hit' : why === 'stop-loss' ? 'Stop-loss hit' : 'Squared off at 15:15'
-    emit(at, 'exit', `${label} — ${exitSide === 'SELL' ? 'sold' : 'bought back'} ${p.qty} × ${p.symbol} at ${money(px)}`,
-      `${how} ${money(level)} with ${exitSide === 'SELL' ? '−' : '+'}slippage. Gross ${signed(trade.grossPnl)}, costs ${money(costs)}, net ${signed(net)}.`
-      + (overCeiling ? ` The loss exceeded your ${money(spec.riskCeiling)} ceiling: the price gapped past the stop.` : ''), why)
-  }
+  const closePosition = (at: number, level: number, why: ExitReason, how: string) =>
+    closePositionIn(run, spec, newEvents, at, level, why, how)
 
   /**
    * Stop and target against the 1-minute bar that closed at `at` (high/low,
@@ -249,7 +328,11 @@ export function stepPaperRun(
 
   const closeDay = (at: number) => {
     const openAt = istTime(at, MARKET_OPEN_MIN)
-    // Only full sessions count: the run must have been running at the open.
+    // Only sessions the app evaluated in full count.
+    if (run.skipDay === istDayStart(at)) {
+      emit(at, 'session', 'Market closed — session not counted', 'The app was closed for part of this session, so it doesn\'t count as a trading day.')
+      return
+    }
     if (run.startedAt > openAt) {
       emit(at, 'session', 'Market closed', 'Partial first session; day 1 of the paper run starts at the next open.')
       return

@@ -3,15 +3,19 @@
  * advances (wall-clock time, or sped up with the dev-only ?paperSpeed=N) and
  * each running strategy's run is stepped by the pure engine. Paused
  * strategies are not stepped, and the engine itself emits nothing while the
- * market is closed.
+ * market is closed. Runs advance only while the app is open: time the app
+ * was closed is recorded as a gap, never back-filled.
  */
 import { useEffect, useRef } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import { INSTRUMENTS } from '../data/instruments'
 import { SESSION_FIXTURE } from '../engine/compliance'
 import { FixtureFeed } from '../engine/feed'
-import { stepPaperRun } from '../engine/paper'
+import type { MarketFeed } from '../engine/feed'
+import { applyGap, missesMarketTime, stepPaperRun } from '../engine/paper'
+import type { PaperRun } from '../engine/types'
 import { transition } from './lifecycle'
+import type { LifecycleContext } from './lifecycle'
 import { advanceClock, readPaperSpeed } from './paperClock'
 import type { Strategy } from './strategy'
 import type { AppState } from './types'
@@ -35,28 +39,50 @@ export function makeAlgoId(taken: ReadonlySet<string>, random: () => number = Ma
   }
 }
 
-/** Advances every running paper run and live run to `now`. */
-export function advanceRuns(s: AppState, now: number, brokerDown: boolean): AppState {
-  const session = { ...SESSION_FIXTURE, brokerActive: !brokerDown }
+/** Lifecycle context for this user's strategies at `now`: unique Algo-IDs, the shared feed. */
+export const lifecycleCtx = (strategies: Strategy[], now: number): LifecycleContext =>
+  ({ now, instruments: INSTRUMENTS, newAlgoId: () => makeAlgoId(takenAlgoIds(strategies)), feed: FEED })
+
+/**
+ * Longer than this between two runner ticks means the app wasn't running
+ * (closed, or the computer slept): the offline policy applies instead of a
+ * catch-up. A normal reload stays well under it.
+ */
+export const GAP_MS = 2 * 60_000
+
+export type AdvanceOptions = {
+  brokerDown: boolean
+  /** The largest step that is still caught up minute by minute (Infinity with ?paperSpeed). */
+  gapMs?: number
+  feed?: MarketFeed
+}
+
+/**
+ * Advances every running paper run and live run to `now`. A run whose cursor
+ * is more than `gapMs` behind, across market time, is not caught up: it gets
+ * a gap (see applyGap) and continues from `now`.
+ */
+export function advanceRuns(s: AppState, now: number, opts: AdvanceOptions): AppState {
+  const feed = opts.feed ?? FEED
+  const gapMs = opts.gapMs ?? GAP_MS
+  const session = { ...SESSION_FIXTURE, brokerActive: !opts.brokerDown }
+  const step = (run: PaperRun, st: Strategy, algoId: string | null): PaperRun =>
+    now - run.cursor > gapMs && missesMarketTime(run.cursor, now)
+      ? applyGap(run, st.spec, feed, now)
+      : stepPaperRun(run, st.spec, feed, now, { session, algoId }).run
   let changed = false
   const strategies = s.strategies.map((st): Strategy => {
     if (st.status === 'paper_running' && st.paper?.status === 'running') {
-      const { run } = stepPaperRun(st.paper, st.spec, FEED, now, { session })
+      const run = step(st.paper, st, null)
       if (run === st.paper) return st
       changed = true
       const next: Strategy = { ...st, paper: run }
       if (run.status !== 'complete') return next
       // The engine finished the run: the only way into paper_complete.
-      return transition(next, { type: 'paper_completed' }, { now, instruments: INSTRUMENTS, newAlgoId: () => makeAlgoId(takenAlgoIds(s.strategies)) }).strategy
+      return transition(next, { type: 'paper_completed' }, lifecycleCtx(s.strategies, now)).strategy
     }
     if (st.status === 'live' && st.live?.status === 'running') {
-      if (s.allPaused) {
-        // "Deactivate all": nothing trades, and the gap is not caught up afterwards.
-        if (st.live.cursor >= now) return st
-        changed = true
-        return { ...st, live: { ...st.live, cursor: now } }
-      }
-      const { run } = stepPaperRun(st.live, st.spec, FEED, now, { session, algoId: st.algoId })
+      const run = step(st.live, st, st.algoId)
       if (run === st.live) return st
       changed = true
       return { ...st, live: run }
@@ -67,9 +93,9 @@ export function advanceRuns(s: AppState, now: number, brokerDown: boolean): AppS
 }
 
 export function usePaperRunner(setState: Dispatch<SetStateAction<AppState>>, brokerDownProp: boolean) {
-  const brokerDown = useRef(brokerDownProp)
+  const brokerDownRef = useRef(brokerDownProp)
   useEffect(() => {
-    brokerDown.current = brokerDownProp
+    brokerDownRef.current = brokerDownProp
   }, [brokerDownProp])
 
   useEffect(() => {
@@ -81,7 +107,8 @@ export function usePaperRunner(setState: Dispatch<SetStateAction<AppState>>, bro
       last = real
       setState(s => {
         const now = speed > 1 ? advanceClock(s.now, dt, speed) : Math.max(s.now, real)
-        return advanceRuns(s, now, s.connLost === null ? brokerDown.current : s.connLost)
+        const brokerDown = s.connLost === null ? brokerDownRef.current : s.connLost
+        return advanceRuns(s, now, { brokerDown, gapMs: speed > 1 ? Infinity : GAP_MS })
       })
     }, RUNNER_MS)
     return () => window.clearInterval(id)

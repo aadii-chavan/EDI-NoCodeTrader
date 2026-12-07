@@ -285,8 +285,9 @@ function BrokerConnection({ app }: { app: App }) {
               marginTop: 6, font: `500 12.5px/1.6 ${F.body}`, color: '#9c6a5c', maxWidth: 520,
             }}
           >
-            All active strategies stop immediately and no orders can be placed until a broker is
-            reconnected. Your audit log is unaffected — it can never be deleted.
+            Every live strategy is paused (open simulated positions are closed at the current price),
+            and nothing can trade until you connect a broker again. This is saved, so it survives a
+            refresh. Your audit log is kept.
           </div>
           <div style={{ marginTop: 16, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
             <button
@@ -472,15 +473,17 @@ function DangerZone({ app }: { app: App }) {
             Deactivate all strategies
           </div>
           <div style={{ marginTop: 5, font: `500 12px/1.6 ${F.body}`, color: '#8b877c' }}>
-            Everything stops at once and open positions are left untouched for you to manage
-            manually.
+            Pauses every live strategy at once. Any open simulated position is closed at the current
+            price first. Resume strategies one by one from the Live Monitor.
           </div>
         </div>
         <HoverBtn
           onClick={app.deactivateAll}
-          hover={{ background: '#fdf1ed' }}
+          disabled={!app.canDeactivate}
+          hover={app.canDeactivate ? { background: '#fdf1ed' } : {}}
           style={{
             ...ghostBtn, border: '1px solid #c78d80', color: '#8d3120', whiteSpace: 'nowrap',
+            opacity: app.canDeactivate ? 1 : 0.5, cursor: app.canDeactivate ? 'pointer' : 'default',
           }}
         >
           {app.deactivateLabel}

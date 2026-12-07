@@ -3,7 +3,9 @@
  * transition() is pure and returns the strategy unchanged (with a reason)
  * when an action isn't allowed, so the UI can explain why.
  */
-import { createPaperRun, isRunComplete, requiredDays, stopPaperRun } from '../engine/paper'
+import { closeOutPosition, createPaperRun, isRunComplete, requiredDays, stopPaperRun } from '../engine/paper'
+import type { MarketFeed } from '../engine/feed'
+import type { PaperRun } from '../engine/types'
 import type { Instrument } from '../data/instruments'
 import { specHash } from './strategy'
 import type { Strategy } from './strategy'
@@ -24,6 +26,8 @@ export type LifecycleContext = {
   instruments: Instrument[]
   /** Issues an Algo-ID on activation. */
   newAlgoId: () => string
+  /** Prices an open position that a pause or an edit closes. */
+  feed: MarketFeed
 }
 
 export type TransitionResult = { strategy: Strategy; ok: boolean; reason: string }
@@ -92,6 +96,9 @@ export function transition(s: Strategy, action: LifecycleAction, ctx: LifecycleC
   const no = (reason: string): TransitionResult => ({ strategy: s, ok: false, reason })
   const yes = (patch: Partial<Strategy>): TransitionResult =>
     ({ strategy: { ...s, ...patch, updatedAt: ctx.now }, ok: true, reason: '' })
+  /** A live run with any open position closed at the current price first. */
+  const flat = (run: PaperRun | null, why: string) =>
+    run && run.position ? closeOutPosition(run, s.spec, ctx.feed, ctx.now, 'manual_exit', `${why}: closed at`) : run
 
   switch (action.type) {
     case 'start_paper': {
@@ -117,15 +124,17 @@ export function transition(s: Strategy, action: LifecycleAction, ctx: LifecycleC
     }
     case 'pause':
       if (s.status !== 'live') return no('Only a live strategy can be paused.')
-      return yes({ status: 'paused' })
+      // An open position is closed at the current price before pausing.
+      return yes({ status: 'paused', live: flat(s.live, 'Strategy paused') })
     case 'resume':
       if (s.status !== 'paused' || !s.live) return no('Only a paused strategy can be resumed.')
-      // No catch-up for the paused period: the run continues from now.
-      return yes({ status: 'live', live: { ...s.live, cursor: Math.max(s.live.cursor, ctx.now) } })
+      // No catch-up for the paused period, and no position carried over: the run continues flat from now.
+      return yes({ status: 'live', live: { ...s.live, position: null, cursor: Math.max(s.live.cursor, ctx.now) } })
     case 'edit':
       if (s.status === 'live') {
-        // Going back to draft ends the live run; the paper run is kept for re-activation.
-        return yes({ status: 'draft', live: s.live ? stopPaperRun(s.live) : null })
+        // Going back to draft closes any position and ends the live run; the paper run is kept for re-activation.
+        const live = flat(s.live, 'Strategy edited')
+        return yes({ status: 'draft', live: live ? stopPaperRun(live) : null })
       }
       if (s.status === 'paper_complete') return yes({ status: 'draft' })
       return no(s.status === 'draft' ? 'Already editable.' : 'Stop or finish the run before editing.')

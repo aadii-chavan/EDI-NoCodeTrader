@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { INSTRUMENTS } from '../data/instruments'
+import { FixtureFeed } from '../engine/feed'
 import { MINUTE_MS, nextMarketOpen } from '../engine/market'
 import { canActivate, isLocked, transition } from './lifecycle'
 import type { LifecycleAction } from './lifecycle'
@@ -11,7 +12,7 @@ import { advanceRuns } from './usePaperRunner'
 import type { AppState } from './types'
 
 const T = Date.parse('2026-09-14T03:45:00Z') // Mon 09:15 IST
-const ctx = { now: T, instruments: INSTRUMENTS, newAlgoId: () => 'NCT-0001-AA' }
+const ctx = { now: T, instruments: INSTRUMENTS, newAlgoId: () => 'NCT-0001-AA', feed: new FixtureFeed(INSTRUMENTS) }
 const draft = () => createStrategy({ id: 's1', now: 0 })
 const run = (s: Strategy, ...actions: LifecycleAction[]) =>
   actions.reduce((x, a) => transition(x, a, ctx).strategy, s)
@@ -121,22 +122,19 @@ describe('paper clock and runner', () => {
   })
 
   const state = (strategies: Strategy[], extra: Partial<AppState> = {}) =>
-    ({ strategies, allPaused: false, now: T, ...extra }) as AppState
+    ({ strategies, now: T, ...extra }) as AppState
+  const fast = { brokerDown: false, gapMs: Infinity }
 
-  it('advances a paper run to completion and moves it to paper_complete', () => {
+  it('advances a paper run to completion and moves it to paper_complete (catch-up allowed with ?paperSpeed)', () => {
     const s = run(draft(), { type: 'start_paper' })
-    const out = advanceRuns(state([s]), Date.parse('2026-09-17T12:00:00Z'), false)
+    const out = advanceRuns(state([s]), Date.parse('2026-09-17T12:00:00Z'), fast)
     expect(out.strategies[0].status).toBe('paper_complete')
     expect(out.strategies[0].paper?.tradingDaysCompleted).toBe(3)
   })
 
-  it('does not step paused strategies, and skips live runs while everything is deactivated', () => {
+  it('does not step paused strategies', () => {
     const live = run(completed(), { type: 'activate' })
     const paused = run(live, { type: 'pause' })
-    const later = T + 60 * MINUTE_MS
-    expect(advanceRuns(state([paused]), later, false).strategies[0]).toBe(paused)
-    const off = advanceRuns(state([live], { allPaused: true }), later, false).strategies[0]
-    expect(off.live?.events).toEqual([])
-    expect(off.live?.cursor).toBe(later)
+    expect(advanceRuns(state([paused]), T + 60 * MINUTE_MS, fast).strategies[0]).toBe(paused)
   })
 })

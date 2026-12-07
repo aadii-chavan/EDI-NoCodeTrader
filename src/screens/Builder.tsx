@@ -934,6 +934,7 @@ function PaperStatus({ app }: { app: App }) {
   return (
     <div style={{ font: `500 13px/1.7 ${F.body}`, color: C.ink }}>
       <div>{p.text}</div>
+      {p.status === 'running' && <div style={{ color: C.muted }}>{app.runNote}</div>}
       {r && (
         <div style={{ marginTop: 8 }}>
           <div style={{ fontWeight: 700 }}>Paper run report — {r.verdict.replace('_', ' ')}</div>

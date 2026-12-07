@@ -12,10 +12,20 @@
  */
 import type { BrokerStep, Screen, Stage } from './types'
 
-export type Route = { stage: Stage; screen: Screen; brokerStep: BrokerStep }
+/** `id`: the strategy open on the builder or the monitor (`#/builder/<id>`, `#/monitor/<id>`). */
+export type Route = { stage: Stage; screen: Screen; brokerStep: BrokerStep; id?: string | null }
 
 /** What the guard needs to know about the visitor. */
-export type Access = { signedIn: boolean; brokerLinked: boolean; brokerPick: string | null }
+export type Access = {
+  signedIn: boolean
+  brokerLinked: boolean
+  brokerPick: string | null
+  /** The signed-in user's strategy ids; an id outside it redirects to the strategy list. */
+  strategyIds?: ReadonlySet<string>
+}
+
+/** Screens whose URL can name a strategy. */
+const ID_SCREENS: Screen[] = ['builder', 'monitor']
 
 const SCREENS: Screen[] = ['strategies', 'builder', 'monitor', 'audit', 'settings']
 
@@ -42,7 +52,7 @@ export function routeToHash(r: Route): string {
     case 'broker':
       return r.brokerStep === 'select' ? '#/broker' : `#/broker/${BROKER_SEGMENT[r.brokerStep]}`
     case 'app':
-      return `#/${r.screen}`
+      return r.id && ID_SCREENS.includes(r.screen) ? `#/${r.screen}/${encodeURIComponent(r.id)}` : `#/${r.screen}`
   }
 }
 
@@ -60,7 +70,16 @@ export function hashToRoute(hash: string): Partial<Route> | null {
     const step = (Object.keys(BROKER_SEGMENT) as BrokerStep[]).find(k => BROKER_SEGMENT[k] === b)
     return step ? { stage: 'broker', brokerStep: step } : null
   }
-  if ((SCREENS as string[]).includes(a) && b === '') return { stage: 'app', screen: a as Screen }
+  if ((SCREENS as string[]).includes(a) && b === '') return { stage: 'app', screen: a as Screen, id: null }
+  if ((ID_SCREENS as string[]).includes(a) && b !== '') {
+    let id: string
+    try {
+      id = decodeURIComponent(b)
+    } catch {
+      return null
+    }
+    return { stage: 'app', screen: a as Screen, id }
+  }
   return null
 }
 
@@ -77,6 +96,9 @@ export function guardRoute(r: Route, a: Access): Route {
       : { ...r, stage: 'broker', brokerStep: 'select' }
   }
   if (r.stage === 'app' && !a.brokerLinked) return { ...r, stage: 'broker', brokerStep: 'select' }
+  if (r.stage === 'app' && r.id && a.strategyIds && !a.strategyIds.has(r.id)) {
+    return { ...r, screen: 'strategies', id: null }
+  }
   if (r.stage === 'broker' && r.brokerStep !== 'select' && !a.brokerPick) {
     return { ...r, brokerStep: 'select' }
   }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { NOTIFS } from '../data/mock'
 import { INSTRUMENTS } from '../data/instruments'
 import { inr, priceOf } from '../lib/format'
-import { clearSession, loadSession, nameFromEmail, saveSession } from '../lib/session'
+import { clearSession, hasBrokerAccess, loadSession, nameFromEmail, saveSession } from '../lib/session'
 import type { Session } from '../lib/session'
 import { istDayStart } from '../engine/market'
 import { buildReport, requiredDays } from '../engine/paper'
@@ -26,7 +26,7 @@ import type { UserLoad } from './userData'
 import { errorsOf, validateSpec, warningsOf } from './strategyValidate'
 import { FORM_DAYS, formFromSpec, parseRupees, specFromForm } from './strategyForm'
 import { readPaperSpeed } from './paperClock'
-import { FEED, makeAlgoId, takenAlgoIds, usePaperRunner } from './usePaperRunner'
+import { FEED, lifecycleCtx, usePaperRunner } from './usePaperRunner'
 import { SCREEN_LABEL, guardRoute, hashToRoute, routeToHash, startRoute, titleFor } from './route'
 import type { Route } from './route'
 import type { AppProps, AppState, CondDraft, Pill, Screen } from './types'
@@ -45,6 +45,18 @@ const newId = () => `s-${Date.now().toString(36)}-${Math.random().toString(36).s
 const IST_TIME: Intl.DateTimeFormatOptions = { hour12: false, timeZone: 'Asia/Kolkata' }
 const istClock = (t: number) => new Date(t).toLocaleTimeString('en-IN', IST_TIME)
 const istDay = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'Asia/Kolkata' })
+
+/** Pauses every live strategy; an open position is closed at the current price first. */
+export function pauseAllLive(s: AppState): AppState {
+  const ctx = lifecycleCtx(s.strategies, s.now)
+  let changed = false
+  const strategies = s.strategies.map(st => {
+    if (st.status !== 'live') return st
+    changed = true
+    return transition(st, { type: 'pause' }, ctx).strategy
+  })
+  return changed ? { ...s, strategies } : s
+}
 
 const selectedOf = (s: AppState) => s.strategies.find(x => x.id === s.selectedId) ?? null
 /** The builder form is editable only for drafts. */
@@ -95,8 +107,20 @@ function lastPrice(sym: string, now: number): number {
 
 const EVENT_TAG: Record<PaperEvent['kind'], string> = {
   scan: 'Scan', signal: 'Signal', validation: 'Validation', sizing: 'Sizing', compliance: 'Compliance',
-  fill: 'Order', exit: 'Exit', reject: 'Rejected', session: 'Market', complete: 'Complete',
+  fill: 'Order', exit: 'Exit', reject: 'Rejected', session: 'Market', complete: 'Complete', gap: 'Gap',
 }
+
+/** Strategies the Live Monitor can show: anything with a paper or live run that isn't a draft. */
+const monitorableOf = (s: AppState) => s.strategies.filter(st => st.status !== 'draft' && runOf(st) !== null)
+
+/** The strategy the monitor shows: the chosen one, else the first. */
+const monitorTarget = (s: AppState): string | null => {
+  const list = monitorableOf(s)
+  return (list.find(m => m.id === s.monitorId) ?? list[0])?.id ?? null
+}
+
+/** Shown wherever a run's progress is: there is no backend to keep runs going. */
+const RUN_NOTE = 'Paper runs advance only while the app is open.'
 
 /** Left-operand option that turns condition 1 into a two-stock comparison. */
 const COMPARE_LABEL = 'Compare two stocks'
@@ -136,7 +160,7 @@ const INITIAL: AppState = {
   notifOpen: false, readAll: false,
   connLost: null,
   prefs: { exec: true, reject: true, pause: true },
-  disconnect: 'idle', deleteText: '', allPaused: false,
+  disconnect: 'idle', deleteText: '',
   ...formFromSpec(defaultSpec()),
   suggest: null,
   owner: null, loadNote: '',
@@ -149,9 +173,33 @@ const INITIAL: AppState = {
 
 type Patch = Partial<AppState> | ((s: AppState) => Partial<AppState>)
 
-const routeOf = (s: AppState): Route => ({ stage: s.stage, screen: s.screen, brokerStep: s.brokerStep })
+const routeOf = (s: AppState): Route => ({
+  stage: s.stage, screen: s.screen, brokerStep: s.brokerStep,
+  id: s.screen === 'builder' ? s.selectedId : s.screen === 'monitor' ? monitorTarget(s) : null,
+})
 const accessOf = (s: AppState) => ({
   signedIn: s.signedIn, brokerLinked: s.brokerLinked, brokerPick: s.brokerPick,
+  strategyIds: new Set(s.strategies.map(x => x.id)),
+})
+
+/** Puts a (guarded) route into the state: the builder opens the strategy it names, the monitor selects it. */
+function withRoute(s: AppState, r: Route): AppState {
+  const next: AppState = { ...s, stage: r.stage, screen: r.screen, brokerStep: r.brokerStep }
+  if (next.stage !== 'app') return next
+  if (r.screen === 'builder') {
+    return r.id && r.id !== s.selectedId ? { ...next, ...openStrategy(next, r.id) } : { ...next, ...ensureSelected(next) }
+  }
+  if (r.screen === 'monitor' && r.id) return { ...next, monitorId: r.id }
+  return next
+}
+
+/** What the saved session should say for this state (the broker, or a disconnect). */
+const sessionOf = (s: AppState, over: Partial<Session> = {}): Session => ({
+  name: s.profileName,
+  email: s.profileEmail,
+  broker: s.connLost === true || !s.brokerLinked ? null : s.brokerName,
+  connectionLost: s.connLost === true,
+  ...over,
 })
 
 /** Transient UI that should not survive a change of page. */
@@ -169,14 +217,14 @@ function initialState(propsIn: Partial<AppProps>, session: Session | null, load:
     ...INITIAL,
     strategies: load.strategies, loadNote: load.note, owner, now,
     signedIn: !!session,
-    brokerLinked: !!session && session.broker !== null,
+    brokerLinked: !!session && hasBrokerAccess(session),
+    connLost: session?.connectionLost ? true : null,
     profileName: session?.name || INITIAL.profileName,
     profileEmail: session?.email || INITIAL.profileEmail,
     brokerName: session?.broker || INITIAL.brokerName,
   }
   const fromHash = typeof window === 'undefined' ? null : hashToRoute(window.location.hash)
-  const s0 = { ...s, ...startRoute(routeOf(s), accessOf(s), fromHash, propsIn.startStage) }
-  return s0.screen === 'builder' && s0.stage === 'app' ? { ...s0, ...ensureSelected(s0) } : s0
+  return withRoute(s, startRoute(routeOf(s), accessOf(s), fromHash, propsIn.startStage))
 }
 
 /** The current URL with `?stage=` dropped (the hash takes over) and a new hash. */
@@ -220,8 +268,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     setRaw(s => {
       const st = s.strategies.find(x => x.id === id)
       if (!st) return s
-      const newAlgoId = () => makeAlgoId(takenAlgoIds(s.strategies))
-      const r = transition(st, action, { now: s.now, instruments: INSTRUMENTS, newAlgoId })
+      const r = transition(st, action, lifecycleCtx(s.strategies, s.now))
       if (!r.ok) return { ...s, notice: r.reason }
       return { ...s, notice: '', strategies: s.strategies.map(x => (x.id === st.id ? r.strategy : x)) }
     })
@@ -293,8 +340,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
         const target: Route = r
           ? { ...routeOf(s), ...r }
           : { ...routeOf(s), stage: s.signedIn ? 'app' : 'login' }
-        const next = { ...s, ...CLOSE_OVERLAYS, ...guardRoute(target, accessOf(s)) }
-        return next.stage === 'app' && next.screen === 'builder' ? { ...next, ...ensureSelected(next) } : next
+        return withRoute({ ...s, ...CLOSE_OVERLAYS }, guardRoute(target, accessOf(s)))
       })
       window.scrollTo(0, 0)
     }
@@ -683,11 +729,10 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     }))
 
   /* ── live monitor: strategies with a paper or live run ── */
-  const monitorable = S.strategies.filter(st => st.status !== 'draft' && runOf(st) !== null)
-  const selectedSt = monitorable.find(m => m.id === S.monitorId) ?? monitorable[0] ?? null
+  const monitorable = monitorableOf(S)
+  const selectedSt = monitorable.find(m => m.id === monitorTarget(S)) ?? null
   const selRun = selectedSt ? runOf(selectedSt) : null
-  const isRunning = (st: Strategy) =>
-    st.status === 'paper_running' || (st.status === 'live' && !S.allPaused)
+  const isRunning = (st: Strategy) => st.status === 'paper_running' || st.status === 'live'
 
   const monitorTabs = monitorable.map(m => ({
     id: m.id,
@@ -718,6 +763,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
   const pnl = Math.round(runPnl(selRun) + unrealised)
   const lastScan = selRun ? [...selRun.events].reverse().find(e => e.kind === 'scan') : undefined
 
+  const liveCount = S.strategies.filter(st => st.status === 'live').length
+
   /* ── strategies overview ── */
   const sparkFor = useCallback((sym: string, now: number) => {
     const bars = FEED.getBars(sym, '15m', 23, now)
@@ -734,7 +781,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     draft: 'Draft', paper_running: 'Paper run', paper_complete: 'Paper done', live: 'Active', paused: 'Paused',
   }
   const strats = S.strategies.map(st => {
-    const status = S.allPaused && st.status === 'live' ? 'paused' : st.status
+    const status = st.status
     const run = runOf(st)
     const net = Math.round(runPnl(run))
     const pnlLabel = st.status === 'live' || st.status === 'paused'
@@ -872,7 +919,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     toggleNotif: () => set(s => ({ notifOpen: !s.notifOpen, menuOpen: false })),
     markRead: () => set({ readAll: true }),
     connLost: connDown,
-    reconnect: () => set({ connLost: false }),
+    /** Reconnecting means connecting a broker again (the broker flow). */
+    reconnect: () => set({ ...CLOSE_OVERLAYS, stage: 'broker', brokerStep: 'select', brokerPick: null }),
 
     /* auth */
     pwBars: [0, 1, 2].map(i => ({ filled: i < score })),
@@ -947,7 +995,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
             : ''
       if (error) return set({ authError: error })
       const broker = S.brokerPick || S.brokerName
-      saveSession({ name: S.profileName, email: S.profileEmail, broker })
+      saveSession({ name: S.profileName, email: S.profileEmail, broker, connectionLost: false })
       // Back from "Connected" shouldn't land on the broker's login form again.
       replaceNext.current = true
       set({
@@ -992,10 +1040,15 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     disconnectAsking: S.disconnect === 'asking',
     askDisconnect: () => set({ disconnect: 'asking' }),
     cancelDisconnect: () => set({ disconnect: 'idle' }),
-    confirmDisconnect: () =>
-      set({ disconnect: 'idle', connLost: true, allPaused: true }),
-    deactivateAll: () => set(s => ({ allPaused: !s.allPaused })),
-    deactivateLabel: S.allPaused ? 'All deactivated' : 'Deactivate all',
+    /** Disconnects the broker for good (saved in the session) and pauses every live strategy. */
+    confirmDisconnect: () => {
+      saveSession(sessionOf(S, { broker: null, connectionLost: true }))
+      setRaw(s => ({ ...pauseAllLive(s), disconnect: 'idle', connLost: true }))
+    },
+    /** Pauses every live strategy (a real pause each, so it survives a refresh); resume them one by one. */
+    deactivateAll: () => setRaw(pauseAllLive),
+    deactivateLabel: liveCount > 0 ? `Deactivate all (${liveCount} live)` : 'Nothing is live',
+    canDeactivate: liveCount > 0,
     deleteArmed: S.deleteText.trim().toUpperCase() === 'DELETE',
     doDelete: () => signOut('signup', true),
 
@@ -1013,7 +1066,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       const email = S.profileDraft.email.trim()
       if (!EMAIL_RE.test(email)) return
       const name = S.profileDraft.name.trim() || nameFromEmail(email)
-      saveSession({ name, email, broker: S.brokerLinked ? S.brokerName : null })
+      saveSession(sessionOf(S, { name, email }))
       // A new email is a new store key: move this user's data with it.
       const owner = latest.current.owner
       const moved = owner !== null && normEmail(owner) !== normEmail(email)
@@ -1142,6 +1195,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     stale: specChanged && strategyStatus === 'draft',
     paperProgress,
     paperReport,
+    runNote: RUN_NOTE,
     notice: S.notice,
 
     /* monitor */

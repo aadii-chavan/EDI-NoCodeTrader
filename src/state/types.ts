@@ -71,7 +71,6 @@ export type AppState = {
   prefs: { exec: boolean; reject: boolean; pause: boolean }
   disconnect: 'idle' | 'asking'
   deleteText: string
-  allPaused: boolean
   /** Email whose strategies are loaded and saved (per-user store); null when signed out or in ?empty=1. */
   owner: string | null
   /** One-line note when loading had to skip, repair or back up saved data. */

@@ -356,7 +356,7 @@ function StrategyBar({ app }: { app: App }) {
           </HoverBtn>}
           {!app.canPause && (
             <span style={{ font: `500 12px/1.5 ${F.body}`, color: C.muted }}>
-              Paper run: simulated fills, no orders sent. Stop it from the builder.
+              Paper run: simulated fills, no orders sent. Stop it from the builder. {app.runNote}
             </span>
           )}
           {/* Opens the selected strategy in the builder (read-only unless it is a draft). */}

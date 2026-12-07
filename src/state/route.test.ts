@@ -13,11 +13,11 @@ describe('routeToHash / hashToRoute', () => {
     [{ stage: 'broker', brokerStep: 'select' }, '#/broker'],
     [{ stage: 'broker', brokerStep: 'oauth' }, '#/broker/authorise'],
     [{ stage: 'broker', brokerStep: 'done' }, '#/broker/connected'],
-    [{ stage: 'app', screen: 'strategies' }, '#/strategies'],
-    [{ stage: 'app', screen: 'builder' }, '#/builder'],
-    [{ stage: 'app', screen: 'monitor' }, '#/monitor'],
-    [{ stage: 'app', screen: 'audit' }, '#/audit'],
-    [{ stage: 'app', screen: 'settings' }, '#/settings'],
+    [{ stage: 'app', screen: 'strategies', id: null }, '#/strategies'],
+    [{ stage: 'app', screen: 'builder', id: null }, '#/builder'],
+    [{ stage: 'app', screen: 'monitor', id: null }, '#/monitor'],
+    [{ stage: 'app', screen: 'audit', id: null }, '#/audit'],
+    [{ stage: 'app', screen: 'settings', id: null }, '#/settings'],
   ]
 
   it.each(cases)('%o <-> %s', (partial, hash) => {
@@ -26,7 +26,7 @@ describe('routeToHash / hashToRoute', () => {
   })
 
   it('tolerates a trailing slash', () => {
-    expect(hashToRoute('#/audit/')).toEqual({ stage: 'app', screen: 'audit' })
+    expect(hashToRoute('#/audit/')).toEqual({ stage: 'app', screen: 'audit', id: null })
   })
 
   it('ignores empty, foreign and unknown hashes', () => {
@@ -69,6 +69,30 @@ describe('guardRoute', () => {
   it('leaves allowed routes alone', () => {
     expect(guardRoute({ ...base, stage: 'login' }, signedOut).stage).toBe('login')
     expect(guardRoute({ ...base, screen: 'audit' }, signedIn)).toEqual({ ...base, screen: 'audit' })
+  })
+})
+
+describe('strategy ids in the URL', () => {
+  it('puts the open strategy in builder and monitor URLs, and reads it back', () => {
+    expect(routeToHash({ ...base, screen: 'builder', id: 's-1' })).toBe('#/builder/s-1')
+    expect(routeToHash({ ...base, screen: 'monitor', id: 'sample-tcs-rsi' })).toBe('#/monitor/sample-tcs-rsi')
+    expect(hashToRoute('#/builder/s-1')).toEqual({ stage: 'app', screen: 'builder', id: 's-1' })
+    expect(hashToRoute('#/monitor/sample-tcs-rsi/')).toEqual({ stage: 'app', screen: 'monitor', id: 'sample-tcs-rsi' })
+    // ids are URL-encoded
+    expect(routeToHash({ ...base, screen: 'builder', id: 'a b/c' })).toBe('#/builder/a%20b%2Fc')
+    expect(hashToRoute('#/builder/a%20b%2Fc')).toMatchObject({ id: 'a b/c' })
+    expect(hashToRoute('#/builder/%E0%A4')).toBeNull() // malformed encoding
+    // other screens never carry an id
+    expect(routeToHash({ ...base, screen: 'audit', id: 's-1' })).toBe('#/audit')
+    expect(hashToRoute('#/audit/s-1')).toBeNull()
+  })
+
+  it('sends unknown ids to the strategy list, and still guards signed-out visitors', () => {
+    const access: Access = { ...signedIn, strategyIds: new Set(['s-1']) }
+    expect(guardRoute({ ...base, screen: 'builder', id: 's-1' }, access)).toMatchObject({ screen: 'builder', id: 's-1' })
+    expect(guardRoute({ ...base, screen: 'builder', id: 'other' }, access)).toMatchObject({ stage: 'app', screen: 'strategies', id: null })
+    expect(guardRoute({ ...base, screen: 'monitor', id: 'other' }, access)).toMatchObject({ screen: 'strategies' })
+    expect(guardRoute({ ...base, screen: 'builder', id: 's-1' }, { ...signedOut, strategyIds: new Set() }).stage).toBe('login')
   })
 })
 

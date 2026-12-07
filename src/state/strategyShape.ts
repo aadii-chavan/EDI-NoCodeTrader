@@ -28,7 +28,7 @@ export const STATUSES: readonly StrategyStatus[] = ['draft', 'paper_running', 'p
 const TIMEFRAME_IDS = TIMEFRAMES.map(t => t.id)
 const COMPARATOR_IDS = COMPARATORS.map(c => c.id)
 const EVENT_KINDS: readonly PaperEvent['kind'][] = [
-  'scan', 'signal', 'validation', 'sizing', 'compliance', 'fill', 'exit', 'reject', 'session', 'complete',
+  'scan', 'signal', 'validation', 'sizing', 'compliance', 'fill', 'exit', 'reject', 'session', 'complete', 'gap',
 ]
 
 function operandOk(v: unknown): v is Operand {
@@ -99,6 +99,7 @@ export function parseRun(v: unknown): PaperRun | null {
     && oneOf(v.status, ['running', 'complete', 'stopped'] as const)
     && [v.targetTradingDays, v.tradingDaysCompleted, v.startedAt, v.cursor, v.checks, v.signals, v.rejections, v.seq].every(fin)
     && (v.seenEventBars === undefined || (Array.isArray(v.seenEventBars) && v.seenEventBars.every(nullFin)))
+    && (v.skipDay === undefined || nullFin(v.skipDay))
     && Array.isArray(v.events) && v.events.every(eventOk)
     && (v.position === null || positionOk(v.position))
     && Array.isArray(v.trades) && v.trades.every(tradeOk)
@@ -106,7 +107,11 @@ export function parseRun(v: unknown): PaperRun | null {
   // Runs saved before the event latch existed start with an empty one.
   const { lastSignalAt: _old, ...rest } = v
   void _old
-  return { ...rest, specHash: hash, seenEventBars: Array.isArray(v.seenEventBars) ? v.seenEventBars : [] } as PaperRun
+  return {
+    ...rest, specHash: hash,
+    seenEventBars: Array.isArray(v.seenEventBars) ? v.seenEventBars : [],
+    skipDay: fin(v.skipDay) ? v.skipDay : null,
+  } as PaperRun
 }
 
 /** A stored strategy with every field checked, or null when anything is off. */

@@ -6,9 +6,18 @@
 export type Session = {
   name: string
   email: string
-  /** Connected broker; null while a new sign-up hasn't connected one yet. */
+  /** Connected broker; null while a new sign-up hasn't connected one yet, or after a disconnect. */
   broker: string | null
+  /**
+   * True after the user disconnected their broker: they keep using the app
+   * (strategies paused, nothing can trade) until they connect one again.
+   * Distinguishes "disconnected" from "never connected" (a new sign-up).
+   */
+  connectionLost?: boolean
 }
+
+/** Whether the app opens for this session: a broker is linked, or was linked and then disconnected. */
+export const hasBrokerAccess = (s: Session) => s.broker !== null || s.connectionLost === true
 
 const KEY = 'nct.session'
 
@@ -22,7 +31,7 @@ export function loadSession(): Session | null {
     // Sessions saved before `broker` existed came from a completed sign-in.
     const broker =
       typeof parsed.broker === 'string' ? parsed.broker : parsed.broker === null ? null : 'Zerodha'
-    return { name: String(parsed.name ?? ''), email: parsed.email, broker }
+    return { name: String(parsed.name ?? ''), email: parsed.email, broker, connectionLost: parsed.connectionLost === true }
   } catch {
     return null
   }

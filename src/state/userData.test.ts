@@ -36,7 +36,7 @@ const verified = (id = 'v1'): Strategy => {
   const s = draft(id)
   return { ...s, status: 'paper_complete', paper: completedPaperRun(s.spec, NOW, feed) }
 }
-const ctx = { now: NOW, instruments: INSTRUMENTS, newAlgoId: () => 'NCT-1111-AA' }
+const ctx = { now: NOW, instruments: INSTRUMENTS, newAlgoId: () => 'NCT-1111-AA', feed }
 
 describe('per-user strategy store', () => {
   it('keeps each user separate, with case-insensitive emails', () => {
