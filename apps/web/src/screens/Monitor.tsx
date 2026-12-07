@@ -318,6 +318,9 @@ function StrategyBar({ app }: { app: App }) {
             <span style={{ font: `500 12px/1 ${F.mono}`, color: '#8b877c', whiteSpace: 'nowrap' }}>
               Last checked {app.lastCheck}
             </span>
+            <span style={{ font: `500 12px/1 ${F.body}`, color: C.faint, whiteSpace: 'nowrap' }}>
+              {app.samplePricesNote}
+            </span>
             <span style={{ font: `500 12px/1 ${F.mono}`, color: '#c9c5ba' }}>·</span>
             <span style={{ font: `500 12px/1 ${F.mono}`, color: '#8b877c', whiteSpace: 'nowrap' }}>
               Algo-ID {app.algoIdDisplay}
@@ -548,7 +551,7 @@ function Position({ app }: { app: App }) {
           {stat(app.unrealisedText, 'Unrealised')}
           {stat(app.posQty, 'Quantity')}
           {stat(app.posAvg, 'Avg price')}
-          {stat(app.posLtp, 'Last price')}
+          {stat(app.posLtp, 'Last price · sample')}
         </div>
       </div>
     </section>

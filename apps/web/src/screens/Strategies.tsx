@@ -184,6 +184,9 @@ function Header({ app }: { app: App }) {
         <h1 style={{ margin: 0, font: `700 62px/.98 ${F.display}`, letterSpacing: '-.045em' }}>
           Your Strategies
         </h1>
+        <p style={{ margin: '10px 0 0', font: `500 12px/1.5 ${F.body}`, color: C.faint }}>
+          {app.samplePricesNote} Cards marked Sample are example strategies.
+        </p>
         <div
           style={{
             marginTop: 14, display: 'flex', alignItems: 'center', gap: 10,
@@ -256,6 +259,16 @@ function StrategyTitle({ t }: { t: App['strats'][number] }) {
       >
         {t.name}
       </div>
+      {t.isSample && (
+        <span
+          style={{
+            flex: 'none', padding: '3px 7px', borderRadius: 6, border: '1px solid rgba(20,20,15,.18)',
+            font: `700 9px/1 ${F.body}`, letterSpacing: '.12em', textTransform: 'uppercase', color: C.faint,
+          }}
+        >
+          Sample
+        </span>
+      )}
       <HoverBtn
         title="Rename strategy"
         onClick={e => {
@@ -352,7 +365,8 @@ function StrategyCard({ t }: { t: App['strats'][number] }) {
             {t.pnlLabel}
           </div>
         </div>
-        <svg viewBox="0 0 120 40" width="120" height="40" aria-hidden>
+        <svg viewBox="0 0 120 40" width="120" height="40" role="img" aria-label={t.sparkLabel}>
+          <title>{t.sparkLabel}</title>
           <polyline
             points={t.spark} fill="none" stroke={C.ink}
             strokeWidth="1.8" strokeLinejoin="round" opacity={t.isDraft ? '.25' : '.75'}

@@ -111,6 +111,9 @@ function Header({ app }: { app: App }) {
         <h1 style={{ margin: 0, font: `700 62px/.98 ${F.display}`, letterSpacing: '-.045em' }}>
           Audit Log
         </h1>
+        <p style={{ margin: '10px 0 0', font: `500 12px/1.5 ${F.body}`, color: C.faint }}>
+          {app.samplePricesNote} Prices in these records come from it.
+        </p>
         <div
           style={{
             marginTop: 14, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',

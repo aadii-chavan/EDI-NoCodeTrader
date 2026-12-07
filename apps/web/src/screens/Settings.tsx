@@ -94,6 +94,9 @@ function ProfilePanel({ app }: { app: App }) {
             <div style={{ marginTop: 7, font: `500 13px/1 ${F.mono}`, color: '#8b877c' }}>
               {S.profileEmail}
             </div>
+            <div style={{ marginTop: 8, font: `500 12px/1.4 ${F.body}`, color: C.faint }}>
+              Demo account: kept only in this browser, not on the server.
+            </div>
           </div>
           {!app.profileEditing && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>

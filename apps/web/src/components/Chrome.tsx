@@ -208,7 +208,7 @@ function NotifPanel({ app }: { app: App }) {
             textTransform: 'uppercase', color: C.faint,
           }}
         >
-          Notifications
+          Notifications · from runs on sample prices
         </span>
         <HoverBtn
           onClick={app.markRead}

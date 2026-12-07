@@ -80,7 +80,7 @@ export function Auth({ app }: { app: App }) {
                   autoComplete="name"
                   value={S.suName}
                   onChange={e => edit({ suName: e.target.value })}
-                  placeholder="Ananya Rao"
+                  placeholder="Your name"
                   style={input}
                 />
               </div>

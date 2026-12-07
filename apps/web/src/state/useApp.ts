@@ -6,7 +6,7 @@ import {
   pickCompare, pickComparator, pickLeft, pickLine, pickRight, pickTimeframe, setNumber, setSymbol,
   canActivate, canGoLive, canStartPaper, isLocked, transition, createStrategy, defaultSpec,
   displayName, renameStrategy, specHash, strategySentence, updateSpec, errorsOf, validateSpec,
-  warningsOf, EXECUTED_TYPES, ledgerCsv, orderRef,
+  warningsOf, EXECUTED_TYPES, ledgerCsv, orderRef, SAMPLE_STRATEGIES,
 } from '@nct/core'
 import type {
   PaperEvent, PaperRun, Comparator, Join, Operand, Timeframe, LifecycleAction, Strategy, LedgerEntry,
@@ -102,7 +102,16 @@ const runOf = (st: Strategy): PaperRun | null =>
 
 const runPnl = (run: PaperRun | null) => (run ? run.trades.reduce((a, t) => a + t.netPnl, 0) : 0)
 
-/** Latest traded price at `now` (last close when the market is shut). */
+/**
+ * The in-app engine (paper runs, simulated live runs, their P&L, the Monitor's
+ * prices and chart, the strategy sparklines, notifications) runs on core's
+ * built-in sample price feed, not market data. Everything it shows says so.
+ * Real prices: the Builder's "Real price" panel and "Run on real data".
+ */
+export const SAMPLE_PRICES_NOTE = 'Sample prices: simulated on the built-in price feed, not real market data.'
+const SAMPLE_IDS = new Set(SAMPLE_STRATEGIES.map(s => s.id))
+
+/** Latest price of the sample feed at `now` (last close when the market is shut). Not a real price. */
 function lastPrice(sym: string, now: number): number {
   return FEED.getQuote(sym, now) ?? FEED.getBars(sym, '1m', 1, now)[0]?.c ?? priceOf(sym)
 }
@@ -171,7 +180,8 @@ const INITIAL: AppState = {
   oClient: '', oPw: '', oTotp: '',
   suName: '', suEmail: '', suPw: '', suPw2: '',
   liEmail: '', liPw: '',
-  profileName: 'Ananya Rao', profileEmail: 'ananya.rao@email.com',
+  // Shown only before sign-in fills them; sign-in is local to this browser (demo account).
+  profileName: 'Demo user', profileEmail: '',
   notifOpen: false, readAt: 0, confirmGoLive: false,
   connLost: null,
   prefs: { exec: true, reject: true, pause: true },
@@ -671,7 +681,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     if (entry !== null && ei < 0 && istDayStart(entry) === day) ei = pts.length - 1
     const isToday = day === istDayStart(S.now)
     return {
-      chartLabel: day ? `${isToday ? 'Today' : 'Last session'} · ${istDay(day)} · 1-minute` : 'No price data',
+      chartLabel: day ? `Sample prices · ${isToday ? 'today' : 'last session'} · ${istDay(day)} · 1-minute` : 'No price data',
       dayCurve,
       dayArea: pts.length ? '0,160 ' + dayCurve + ' 400,160' : '',
       execX: ei >= 0 ? xy[ei][0].toFixed(1) : '-40',
@@ -825,6 +835,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
         : st.status === 'paper_complete' ? 'Paper run net P&L'
           : outdated ? 'Paper run (outdated) net P&L' : 'Not run yet'
     return {
+      isSample: SAMPLE_IDS.has(st.id),
       id: st.id,
       name: displayName(st),
       renaming: S.renaming === st.id,
@@ -833,7 +844,9 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       onRename: (v: string) =>
         set(s => ({ strategies: s.strategies.map(x => (x.id === st.id ? renameStrategy(x, v, Date.now()) : x)) })),
       commitRename: () => set({ renaming: null }),
-      pnl: (net >= 0 ? '+' : '−') + inr(Math.abs(net)), pnlLabel, up: net >= 0, down: net < 0,
+      pnl: (net >= 0 ? '+' : '−') + inr(Math.abs(net)), up: net >= 0, down: net < 0,
+      pnlLabel: run ? `${pnlLabel} · sample prices` : pnlLabel,
+      sparkLabel: 'Sample price path, not real market data',
       isActive: status === 'live', isPaused: status === 'paused',
       isDraft: status !== 'live' && status !== 'paused',
       statusLabel: statusLabelOf(st),
@@ -1306,6 +1319,7 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     marketOpen,
     posAvg: pos ? rupees(pos.entryPrice) : '—',
     posLtp: rupees(ltp),
+    samplePricesNote: SAMPLE_PRICES_NOTE,
     pnlText: (pnl >= 0 ? '+' : '−') + inr(Math.abs(pnl)),
     pnlUp: pnl >= 0, pnlDown: pnl < 0,
     ...intraday(selSym, selRun),
