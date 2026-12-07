@@ -16,10 +16,9 @@
  * closed market the guards reject the order, so it is safe to run at any time.
  */
 import { parseArgs } from 'node:util'
-import { INSTRUMENTS, findInstrument, normSymbol } from '@nct/core'
+import { INSTRUMENTS, findInstrument, floorToTick, normSymbol } from '@nct/core'
 import { modeLabel, orderTarget, redact, secretsOf } from '../src/config'
 import { lastPrice, DhanMarket } from '../src/market'
-import { floorToTick } from '../src/orders/guards'
 import { CONFIRM_PHRASE } from '../src/orders/types'
 import { createOrderManager } from '../src/orders/wiring'
 import { runMain, setup } from '../src/dhan/setup'

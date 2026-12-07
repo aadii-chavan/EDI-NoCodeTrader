@@ -21,6 +21,7 @@ import type { BarsBySymbol } from './evaluate'
 import { warmupBars } from './indicators'
 import { rupees } from '../lib/format'
 import { SIZING_BARS, sizePosition } from './sizing'
+import { exitLevels } from './exits'
 import { fillPrice, orderCosts } from './costs'
 import { SESSION_FIXTURE, preTradeChecks } from './compliance'
 import type { ComplianceContext } from './compliance'
@@ -333,8 +334,7 @@ export function stepPaperRun(
     const long = side === 'BUY'
     const pos: PaperPosition = {
       side, symbol: sym, qty: sz.finalQty, entryPrice: px, entryAt: at, entryCosts,
-      stopPrice: sl === null ? null : px * (long ? 1 - sl / 100 : 1 + sl / 100),
-      targetPrice: tp === null ? null : px * (long ? 1 + tp / 100 : 1 - tp / 100),
+      ...exitLevels(side, px, spec.exits),
     }
     run.position = pos
     const legs = [tp !== null ? `target ${money(pos.targetPrice as number)}` : '', sl !== null ? `stop ${money(pos.stopPrice as number)}` : ''].filter(Boolean).join(', ')

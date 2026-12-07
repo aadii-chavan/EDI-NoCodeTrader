@@ -3,7 +3,7 @@
  * each one. Nothing here sends anything.
  */
 import { existsSync } from 'node:fs'
-import { MARKET_OPEN_MIN, findInstrument, istParts, isTradingDay, normSymbol } from '@nct/core'
+import { MARKET_OPEN_MIN, findInstrument, istParts, isTradingDay, normSymbol, onTick } from '@nct/core'
 import type { DhanEnv } from '../config'
 import { CONFIRM_PHRASE, CORRELATION_ID } from './types'
 import type { OrderIntent } from './types'
@@ -61,12 +61,6 @@ export function killSwitch(o: { env: Record<string, string | undefined>; killFil
   if ((o.exists ?? existsSync)(file)) return `Kill switch is on (${file} exists).`
   return null
 }
-
-/** True when `price` is a whole number of ticks (to a tenth of a paisa, against float noise). */
-export const onTick = (price: number, tick: number) => Math.abs(price / tick - Math.round(price / tick)) < 1e-6
-
-/** `price` moved down to the tick grid (a BUY limit never rounds up), to whole paise. */
-export const floorToTick = (price: number, tick: number) => Math.round(Math.floor(price / tick + 1e-9) * tick * 100) / 100
 
 /** Every guard an order fails (empty = it may proceed). The kill switch is checked separately, first. */
 export function checkGuards(intent: OrderIntent, ctx: { now: number; lastPrice: number | null; tick: number | null }): GuardFailure[] {
