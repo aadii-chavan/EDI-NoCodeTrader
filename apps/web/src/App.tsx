@@ -1,4 +1,5 @@
 import { Chrome } from './components/Chrome'
+import { ModeBadge } from './components/ModeBadge'
 import { Banner } from './components/ui'
 import { C } from './lib/theme'
 import { Audit } from './screens/Audit'
@@ -10,9 +11,11 @@ import { Settings } from './screens/Settings'
 import { Strategies } from './screens/Strategies'
 import { useApp } from './state/useApp'
 import type { AppProps } from './state/types'
+import { useServer } from './server/useServer'
 
 export default function App(props: Partial<AppProps> = {}) {
   const app = useApp(props)
+  const server = useServer()
 
   return (
     <div style={{ minHeight: '100vh', background: C.bg, padding: '22px 26px 90px' }}>
@@ -33,6 +36,9 @@ export default function App(props: Partial<AppProps> = {}) {
       {app.isBrokerSelect && <BrokerSelect app={app} />}
       {app.isOauth && <BrokerOauth app={app} />}
       {app.isBrokerDone && <BrokerDone app={app} />}
+
+      {/* On every screen, signed in or not. */}
+      <ModeBadge status={server.status} />
     </div>
   )
 }
