@@ -12,7 +12,8 @@
     "build": "tsc -b && npm run build -w apps/web",
     "lint": "oxlint",
     "preview": "npm run preview -w apps/web --",
-    "test": "vitest run"
+    "test": "vitest run",
+    "smoke": "npm run smoke -w apps/server"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
