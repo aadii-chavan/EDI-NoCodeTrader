@@ -5,7 +5,8 @@ import { C } from './lib/theme'
 import { Audit } from './screens/Audit'
 import { Auth } from './screens/Auth'
 import { Builder } from './screens/Builder'
-import { BrokerDone, BrokerOauth, BrokerSelect } from './screens/BrokerFlow'
+import { BrokerDone, BrokerOauth } from './screens/BrokerFlow'
+import { ServerConnect } from './screens/ServerConnect'
 import { Monitor } from './screens/Monitor'
 import { Settings } from './screens/Settings'
 import { Strategies } from './screens/Strategies'
@@ -33,7 +34,7 @@ export default function App(props: Partial<AppProps> = {}) {
       {app.isSettings && <Settings app={app} />}
 
       {app.isAuth && <Auth app={app} />}
-      {app.isBrokerSelect && <BrokerSelect app={app} />}
+      {app.isBrokerSelect && <ServerConnect app={app} server={server} />}
       {app.isOauth && <BrokerOauth app={app} />}
       {app.isBrokerDone && <BrokerDone app={app} />}
 

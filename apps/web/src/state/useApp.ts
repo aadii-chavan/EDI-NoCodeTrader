@@ -29,6 +29,9 @@ import { SCREEN_LABEL, guardRoute, hashToRoute, routeToHash, startRoute, titleFo
 import type { Route } from './route'
 import type { AppProps, AppState, CondDraft, Pill, Screen } from './types'
 
+/** The "broker" name saved in the session once the server connection step is done. */
+export const SERVER_LINK = 'NoCodeTrader server'
+
 /** Good enough for a demo form: something@something.something */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -1051,6 +1054,16 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       set({
         ...CLOSE_OVERLAYS, brokerStep: 'done', brokerName: broker, brokerLinked: true, brokerConnectedAt: connectedAt,
         connLost: false, oPw: '', oTotp: '',
+      })
+    },
+    /** The server connection step: link the account to the NoCodeTrader server (or simulated data) and open the app. */
+    linkServer: () => {
+      const connectedAt = Date.now()
+      saveSession({ name: S.profileName, email: S.profileEmail, broker: SERVER_LINK, connectionLost: false, connectedAt })
+      replaceNext.current = true
+      set({
+        ...CLOSE_OVERLAYS, stage: 'app', screen: 'strategies', brokerName: SERVER_LINK, brokerPick: null,
+        brokerLinked: true, brokerConnectedAt: connectedAt, connLost: false,
       })
     },
     enterApp: () => {
