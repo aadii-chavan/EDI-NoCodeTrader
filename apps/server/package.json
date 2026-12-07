@@ -3,10 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Server skeleton. For now it only proves @nct/core runs in Node.",
+  "description": "Server: Dhan market data (Phase 1) and Node scripts over @nct/core.",
   "scripts": {
     "start": "tsx src/index.ts",
     "smoke": "tsx scripts/smoke-engine.ts",
+    "check:data": "node --env-file-if-exists=../../.env --import tsx scripts/check-data.ts",
+    "paper:real": "node --env-file-if-exists=../../.env --import tsx scripts/paper-real.ts",
+    "test": "vitest run",
     "typecheck": "tsc -b"
   },
   "dependencies": {
