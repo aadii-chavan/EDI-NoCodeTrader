@@ -42,6 +42,11 @@ const pctMove = (from: number, to: number) => ((to - from) / Math.abs(from)) * 1
 
 /** Pass/fail with a plain-English reason, e.g. "RSI(14) was 28.4, below your 30". */
 export function explainCondition(cond: StrategyCondition, barsBySymbol: BarsBySymbol, i: number): ConditionResult {
+  const r = explainRaw(cond, barsBySymbol, i)
+  return { pass: r.pass, text: r.text.charAt(0).toUpperCase() + r.text.slice(1) }
+}
+
+function explainRaw(cond: StrategyCondition, barsBySymbol: BarsBySymbol, i: number): ConditionResult {
   const a = barsBySymbol[cond.symbol]
   if (!a || i < 0 || i >= a.length) return { pass: false, text: `No ${cond.symbol} data yet.` }
 
