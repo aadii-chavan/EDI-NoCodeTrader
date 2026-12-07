@@ -8,6 +8,7 @@ import {
 import type { App, CondField } from '../state/useApp'
 import { RealDataRun, RealPrice } from '../components/ServerPanels'
 import { PaperReportView } from '../components/PaperReportView'
+import { LiveRunPanel } from '../components/LiveRunPanel'
 import type { ServerLink } from '../server/useServer'
 
 export function Builder({ app, server }: { app: App; server: ServerLink }) {
@@ -63,6 +64,7 @@ export function Builder({ app, server }: { app: App; server: ServerLink }) {
         <Actions app={app} />
         <PaperStatus app={app} />
         <RealDataRun server={server} spec={app.spec} blocked={app.issues.errors.length ? app.issues.errors[0].message : null} />
+        <LiveRunPanel server={server} spec={app.spec} />
       </div>
 
       <ComplianceRail app={app} sticky={!narrow} />
