@@ -36,6 +36,8 @@ import type { LiveRunService } from '../live/service'
 import type { DhanEquity } from '../dhan/instruments'
 import { SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT, SEARCH_MAX_QUERY, SEARCH_QUERY, searchEquities } from '../dhan/search'
 import type { OrderManager } from '../orders/manager'
+import { ACCOUNT_KINDS } from '../account/service'
+import type { AccountKind, AccountService } from '../account/service'
 import { prepareSpec } from '../specInput'
 import type { RunStore } from '../runs/store'
 import { tokenMatches } from './auth'
@@ -50,6 +52,8 @@ export type AppDeps = {
   orders?: OrderManager | null
   /** null when Dhan credentials are missing. */
   live?: LiveRunService | null
+  /** Read-only Dhan account data; null when Dhan credentials are missing. */
+  account?: AccountService | null
   /** The NSE equity list for stock search (public instrument master; no credentials). */
   equities?: (() => Promise<DhanEquity[]>) | null
   store: RunStore
@@ -70,7 +74,7 @@ export function createApp(deps: AppDeps) {
   const log = deps.log ?? (() => undefined)
   const app = new Hono()
 
-  const fail = (c: Context, status: 400 | 401 | 404 | 409 | 413 | 422 | 500 | 502 | 503, error: string, extra: Record<string, unknown> = {}) =>
+  const fail = (c: Context, status: 400 | 401 | 404 | 409 | 413 | 422 | 429 | 500 | 502 | 503, error: string, extra: Record<string, unknown> = {}) =>
     c.json({ error, ...extra }, status)
 
   if (deps.logRequests) {
@@ -255,6 +259,28 @@ export function createApp(deps: AppDeps) {
     if (r.kind === 'invalid_state') return fail(c, 409, 'not_needs_attention', { message: `Live run is ${r.run.status}; only a run that needs attention can be acknowledged.` })
     return c.json(r.run)
   })
+
+  // Read-only account data: GET only, cached in AccountService, nothing that can send an order.
+  for (const kind of ACCOUNT_KINDS) {
+    app.get(`/account/${kind}`, async c => {
+      if (!deps.account) return fail(c, 503, 'account_unavailable', { message: 'Dhan credentials are not set on the server.' })
+      try {
+        return c.json(await deps.account.get(kind as AccountKind))
+      } catch (e) {
+        const message = redact(String((e as Error)?.message ?? e))
+        if (!(e instanceof DhanError)) {
+          log(`[api] GET /account/${kind} failed: ${message}`)
+          return fail(c, 502, 'dhan_bad_response', { message: 'Dhan answered in an unexpected shape.' })
+        }
+        if (e.kind === 'auth') return fail(c, 502, 'dhan_auth', { kind: e.kind, code: e.code, message: 'Dhan refused the credentials (expired or invalid access token).' })
+        if (e.kind === 'rate_limit') return fail(c, 429, 'dhan_rate_limit', { kind: e.kind, code: e.code, message: 'Dhan rate limit reached; try again shortly.' })
+        if (['network', 'timeout', 'server', 'unavailable'].includes(e.kind)) {
+          return fail(c, 503, 'dhan_unavailable', { kind: e.kind, code: e.code, message })
+        }
+        return fail(c, 502, 'dhan_error', { kind: e.kind, code: e.code, message })
+      }
+    })
+  }
 
   app.notFound(c => fail(c, 404, 'not_found'))
 

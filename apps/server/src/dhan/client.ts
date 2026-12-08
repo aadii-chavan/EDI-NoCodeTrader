@@ -19,12 +19,16 @@ import { redact } from '../config'
 import { DhanError, errorForResponse, makeError } from './errors'
 import type { DhanErrorKind } from './errors'
 import {
-  DATA_DAILY_LIMIT, DATA_MIN_INTERVAL_MS, ORDER_DAILY_LIMIT, ORDER_MIN_INTERVAL_MS, QUOTE_MIN_INTERVAL_MS, RateQueue,
+  ACCOUNT_MIN_INTERVAL_MS, DATA_DAILY_LIMIT, DATA_MIN_INTERVAL_MS, ORDER_DAILY_LIMIT, ORDER_MIN_INTERVAL_MS, QUOTE_MIN_INTERVAL_MS, RateQueue,
   realSleep,
 } from './rateQueue'
 import type { Sleep } from './rateQueue'
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>
+
+/** The read-only account endpoints (docs.dhanhq.co: Funds, Orders → Order Book / Trade Book, Portfolio → Positions). */
+export const ACCOUNT_PATHS = ['/fundlimit', '/orders', '/trades', '/positions'] as const
+export type AccountPath = (typeof ACCOUNT_PATHS)[number]
 
 /** Exchange segments (Annexure → Exchange Segment). Only NSE_EQ is used so far. */
 export type ExchangeSegment = 'NSE_EQ' | 'NSE_FNO' | 'BSE_EQ' | 'BSE_FNO' | 'MCX_COMM' | 'IDX_I'
@@ -82,6 +86,7 @@ export class DhanClient {
   readonly dataQueue: RateQueue
   readonly quoteQueue: RateQueue
   readonly orderQueue: RateQueue
+  readonly accountQueue: RateQueue
 
   constructor(o: ClientOptions) {
     this.env = o.env
@@ -97,6 +102,7 @@ export class DhanClient {
     this.dataQueue = new RateQueue('Data APIs', DATA_MIN_INTERVAL_MS, { ...q, dailyLimit: DATA_DAILY_LIMIT })
     this.quoteQueue = new RateQueue('Market Quote', QUOTE_MIN_INTERVAL_MS, q)
     this.orderQueue = new RateQueue('Order APIs', ORDER_MIN_INTERVAL_MS, { ...q, dailyLimit: ORDER_DAILY_LIMIT })
+    this.accountQueue = new RateQueue('Account reads', ACCOUNT_MIN_INTERVAL_MS, q)
   }
 
   /**
@@ -140,6 +146,21 @@ export class DhanClient {
    */
   orderRequest(method: 'GET' | 'POST' | 'DELETE', path: string, payload: unknown, retryKinds: readonly DhanErrorKind[]): Promise<unknown> {
     return this.request(this.orderQueue, path, payload, { method, retryKinds })
+  }
+
+  /**
+   * Read-only account data: GET of one of ACCOUNT_PATHS only (fund limit,
+   * order book, trade book, positions), on its own rate queue. Nothing here
+   * can place, modify or cancel an order.
+   */
+  accountRead(path: AccountPath): Promise<unknown> {
+    if (!ACCOUNT_PATHS.includes(path)) throw makeError('bad_request', `Not an account read: ${String(path)}`, { endpoint: `GET ${String(path)}` })
+    return this.request(this.accountQueue, path, undefined, { method: 'GET' })
+  }
+
+  /** `text` with the access token and client id replaced (for anything returned or logged). */
+  redactSecrets(text: string): string {
+    return this.redact(text)
   }
 
   /** Full URL of a path, for logging what would be sent. */

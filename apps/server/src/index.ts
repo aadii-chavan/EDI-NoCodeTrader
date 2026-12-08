@@ -4,6 +4,7 @@
  * NCT_API_TOKEN. Logs method, path, status and time per request; never
  * headers, query strings, tokens or the client ID.
  */
+import { AccountService } from './account/service'
 import { serve } from '@hono/node-server'
 import { createApp } from './api/app'
 import { describeConfig, loadApiSettings, loadConfig, redact, secretsOf } from './config'
@@ -50,7 +51,8 @@ async function main() {
   await live?.recover()
   // Stock search reads the public instrument master: it works without Dhan credentials.
   const equities = equitiesLoader({ cacheDir: config.cacheDir, log })
-  const app = createApp({ config, apiToken: api.token, market, runs, orders, live, equities, store, redact: scrub, log, logRequests: true })
+  const account = dhan ? new AccountService({ read: path => dhan.client.accountRead(path), redact: s => dhan.client.redactSecrets(scrub(s)) }) : null
+  const app = createApp({ config, apiToken: api.token, market, runs, orders, live, account, equities, store, redact: scrub, log, logRequests: true })
 
   market?.start()
   const server = serve({ fetch: app.fetch, hostname: api.host, port: api.port }, info => {

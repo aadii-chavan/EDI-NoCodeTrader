@@ -66,3 +66,9 @@ export const QUOTE_MIN_INTERVAL_MS = 1050 // 1 req/sec
 export const DATA_DAILY_LIMIT = 100_000
 export const ORDER_MIN_INTERVAL_MS = 110 // 10 req/sec
 export const ORDER_DAILY_LIMIT = 7_000
+/**
+ * Account reads (fund limit, order book, trade book, positions). Dhan's docs do not say which
+ * category these count under, so they get their own queue at 2 req/sec, well under every
+ * category's per-second limit, and never share the order queue's daily budget.
+ */
+export const ACCOUNT_MIN_INTERVAL_MS = 500
