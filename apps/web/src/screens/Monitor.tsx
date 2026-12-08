@@ -3,6 +3,7 @@ import { C, F, shadowSm } from '../lib/theme'
 import { HoverBtn } from '../components/Hoverable'
 import { BackLink, Eyebrow, LinkBtn, PrimaryBtn, Section, Sentence } from '../components/ui'
 import { LiveRunCurrent, LiveRunStart } from '../components/LiveRunPanel'
+import { AccountPanel } from '../components/AccountPanel'
 import { displayName } from '@nct/core'
 import { monitorRows } from '../state/monitorList'
 import type { Chip } from '../state/monitorList'
@@ -37,6 +38,11 @@ export function Monitor({ app, server, live }: { app: App; server: ServerLink; l
             emptyText="No live run. Start one with Run live on a strategy below."
           />
         )}
+      </Section>
+
+      <Section style={{ boxShadow: undefined }}>
+        <div style={{ marginBottom: 14 }}><Eyebrow>Your Dhan account · read-only</Eyebrow></div>
+        <AccountPanel server={server} />
       </Section>
 
       <Section style={{ boxShadow: undefined }}>

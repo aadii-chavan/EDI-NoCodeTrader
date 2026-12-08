@@ -28,3 +28,12 @@ select { background-image: none; }
   0%, 100% { opacity: 1; }
   50% { opacity: .25; }
 }
+
+/* Prices and amounts: tabular figures so columns line up and refreshes don't shift text. */
+.nct-figure { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+.nct-btn-quiet {
+  padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(20,20,15,.24); background: #fffefb;
+  font: 700 10.5px/1 Manrope, system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #15150f; cursor: pointer;
+}
+.nct-btn-quiet:hover { background: rgba(20,20,15,.05); }

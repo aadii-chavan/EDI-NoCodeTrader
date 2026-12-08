@@ -114,6 +114,22 @@ export type LiveRun = {
   nextCheckAt?: number | null
   checks?: LiveCheck[]
 }
+/** Read-only Dhan account data (apps/server/src/account/service.ts). */
+export type AccountKind = 'funds' | 'orders' | 'trades' | 'positions'
+export type Funds = { availableBalance: number | null; sodLimit: number | null; utilizedAmount: number | null; withdrawableBalance: number | null; collateralAmount: number | null }
+export type AccountOrder = {
+  orderId: string | null; correlationId: string | null; status: string | null; side: string | null; symbol: string | null
+  quantity: number | null; filledQty: number | null; price: number | null; averagePrice: number | null
+  orderType: string | null; productType: string | null; time: string | null; reason: string | null
+}
+export type AccountTrade = { orderId: string | null; tradeId: string | null; side: string | null; symbol: string | null; quantity: number | null; price: number | null; time: string | null }
+export type AccountPosition = {
+  symbol: string | null; positionType: string | null; productType: string | null; netQty: number | null
+  buyAvg: number | null; sellAvg: number | null; realizedProfit: number | null; unrealizedProfit: number | null; open: boolean
+}
+export type AccountData = { funds: Funds; orders: AccountOrder[]; trades: AccountTrade[]; positions: AccountPosition[] }
+export type AccountAnswer<K extends AccountKind> = { kind: K; source: string; fetchedAt: number; cached: boolean; data: AccountData[K] }
+
 export type LiveStarted = { id: string; status: LiveStatus; mode: 'REAL' | 'DRY'; target: OrderTarget; label: ModeLabel }
 
 /* ── results ── */
@@ -197,6 +213,7 @@ export function createApi(o: ApiOptions = {}) {
       call<LiveStarted>('POST', '/live-runs', confirm === undefined ? { spec } : { spec, confirm }),
     getLiveRun: (id: string) => call<LiveRun>('GET', `/live-runs/${seg(id)}`),
     stopLiveRun: (id: string) => call<LiveRun>('POST', `/live-runs/${seg(id)}/stop`),
+    account: <K extends AccountKind>(kind: K) => call<AccountAnswer<K>>('GET', `/account/${kind}`),
     ackLiveRun: (id: string, note?: string) => call<LiveRun>('POST', `/live-runs/${seg(id)}/ack`, note ? { note } : {}),
   }
 }
