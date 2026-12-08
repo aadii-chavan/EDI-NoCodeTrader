@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { C, F, shadowSm } from '../lib/theme'
+import { C, F, RADIUS, SHADOW } from '../lib/theme'
 import { HoverBtn } from './Hoverable'
 import type { Pill } from '../state/types'
 
@@ -41,9 +41,9 @@ export function Eyebrow({ children, style }: { children: ReactNode; style?: CSSP
 const cardStyle: CSSProperties = {
   background: C.surface,
   border: '1px solid rgba(20,20,15,.08)',
-  borderRadius: 24,
+  borderRadius: RADIUS.card,
   padding: 28,
-  boxShadow: `${shadowSm},0 18px 40px -30px rgba(20,20,15,.3)`,
+  boxShadow: SHADOW.card,
 }
 
 export function Section({ children, style }: { children: ReactNode; style?: CSSProperties }) {
@@ -62,7 +62,7 @@ const fieldBase: CSSProperties = {
 
 /** Locked fields (a live strategy) read as read-only rather than editable. */
 const disabledField: CSSProperties = {
-  background: 'rgba(20,20,15,.03)', color: '#6f6c63', cursor: 'not-allowed',
+  background: 'rgba(20,20,15,.03)', color: C.muted, cursor: 'not-allowed',
 }
 
 export function TextField({

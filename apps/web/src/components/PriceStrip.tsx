@@ -1,7 +1,7 @@
 /** Last price, day change and today's intraday sparkline for one stock; "Market closed" with the last close and its date when closed. */
 import { numIN } from '@nct/core'
 import { C, F } from '../lib/theme'
-import { istClock, istDate } from '../lib/uiFormat'
+import { inr, istClock, istDate } from '../lib/uiFormat'
 import { sparkPoints } from '../server/priceStrip'
 import { usePriceStrip } from '../server/usePriceStrip'
 import type { ServerLink } from '../server/useServer'
@@ -23,7 +23,7 @@ export function PriceStrip({ server, symbol, label }: { server: ServerLink; symb
       {v?.kind === 'unavailable' && <span style={note}>{v.open === false ? '' : 'Price unavailable: '}{v.message}</span>}
       {v?.kind === 'ok' && (
         <>
-          <span className="nct-figure" style={{ font: `700 22px/1 ${F.mono}` }}>₹{numIN(v.price, 2, 2)}</span>
+          <span className="nct-figure" style={{ font: `700 22px/1 ${F.mono}` }}>{inr(v.price)}</span>
           {v.change !== null && v.changePct !== null && (
             <span className="nct-figure" style={{ font: `700 12.5px/1 ${F.mono}`, color: tone }}>
               {v.change >= 0 ? '+' : '−'}{numIN(Math.abs(v.change), 2, 2)} ({v.changePct >= 0 ? '+' : '−'}{numIN(Math.abs(v.changePct), 2, 2)}%)

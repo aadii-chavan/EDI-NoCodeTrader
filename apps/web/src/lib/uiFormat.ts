@@ -1,6 +1,16 @@
 /** Display-only formatting for the web app (dates, clocks, signed amounts). */
 import { IST_TIME_ZONE, istParts, numIN } from '@nct/core'
 
+/**
+ * Rupees in Indian grouping with exactly 2 decimals: 100000 -> "₹1,00,000.00",
+ * -1234.5 -> "−₹1,234.50". null -> "—". For prices and balances (use with
+ * tabular figures: the .nct-figure class).
+ */
+export function inr(n: number | null | undefined, decimals = 2): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return '—'
+  return (n < 0 ? '−' : '') + '₹' + numIN(Math.abs(n), decimals, decimals)
+}
+
 /** Signed ₹ with up to 2 decimals: -1234.5 -> "−₹1,234.5". */
 export const signedRupees = (n: number) => (n < 0 ? '−' : '') + '₹' + numIN(Math.abs(n), 0, 2)
 

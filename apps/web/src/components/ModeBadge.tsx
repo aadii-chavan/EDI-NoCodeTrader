@@ -1,12 +1,14 @@
 import { C, F, shadowSm } from '../lib/theme'
 import { modeBadge } from '../server/mode'
+import { TONE_STYLE } from '../lib/chips'
 import type { ServerStatus } from '../server/mode'
 
+// The shared chip tones (lib/chips.ts), so the badge and every status chip look alike.
 const TONE = {
-  sim: { dot: C.green, bg: C.surface, ink: C.ink },
-  data: { dot: C.amber, bg: C.amberBg, ink: C.amberDeep },
-  live: { dot: C.neg, bg: '#fdf1ed', ink: '#8d3120' },
-  offline: { dot: C.faint, bg: C.surface, ink: C.muted },
+  sim: { dot: TONE_STYLE.sim.dot, bg: TONE_STYLE.sim.bg, ink: TONE_STYLE.sim.color },
+  data: { dot: TONE_STYLE.data.dot, bg: TONE_STYLE.data.bg, ink: TONE_STYLE.data.color },
+  live: { dot: TONE_STYLE.live.dot, bg: TONE_STYLE.live.bg, ink: TONE_STYLE.live.color },
+  offline: { dot: C.decor, bg: C.surface, ink: C.muted },
 } as const
 
 /** Always on screen: the server's mode and order target, or SIMULATED (server offline). */

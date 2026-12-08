@@ -12,10 +12,9 @@
  *     Refused without a take profit or stop loss.
  */
 import { useState } from 'react'
-import { rupees } from '@nct/core'
 import type { StrategySpec } from '@nct/core'
 import { C, F, NEG } from '../lib/theme'
-import { istClock, shareGrammar, shares } from '../lib/uiFormat'
+import { inr, istClock, shareGrammar, shares } from '../lib/uiFormat'
 import { Eyebrow, LinkBtn, PrimaryBtn } from './ui'
 import { liveRunMode } from '../server/mode'
 import { CONFIRM_PHRASE, LIVE_LIMITS, entryChoices, exitsText, liveWarnings, planLiveStart } from '../server/liveStart'
@@ -26,7 +25,7 @@ import type { LiveRunLink } from '../server/useLiveRun'
 import type { ServerLink } from '../server/useServer'
 
 const note = { font: `500 12px/1.6 ${F.body}`, color: C.muted } as const
-const px = (p: number | null | undefined) => (p === null || p === undefined ? '—' : rupees(p))
+const px = (p: number | null | undefined) => inr(p)
 
 /** The tracked live run, or a one-line "none" note when `emptyText` is given. */
 export function LiveRunCurrent({ live, emptyText, strategyName }: { live: LiveRunLink; emptyText?: string; strategyName?: string | null }) {

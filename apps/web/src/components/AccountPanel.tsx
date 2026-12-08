@@ -8,7 +8,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { numIN } from '@nct/core'
 import { C, F } from '../lib/theme'
-import { istClock, signedRupees } from '../lib/uiFormat'
+import { inr, istClock } from '../lib/uiFormat'
 import { Eyebrow } from './ui'
 import { ACCOUNT_EMPTY, ACCOUNT_TITLE, orderTone, ordersNewestFirst, sourceLine, statusLabel } from '../server/account'
 import type { Slot, Tone } from '../server/account'
@@ -17,7 +17,7 @@ import { useAccount } from '../server/useAccount'
 import type { ServerLink } from '../server/useServer'
 
 const note: CSSProperties = { font: `500 12.5px/1.55 ${F.body}`, color: C.muted }
-const rupees = (n: number | null) => (n === null ? '—' : '₹' + numIN(n, 2, 2))
+const rupees = (n: number | null) => inr(n)
 const num = (n: number | null) => (n === null ? '—' : numIN(n, 0, 2))
 const TONE: Record<Tone, { bg: string; color: string }> = {
   good: { bg: 'rgba(108,156,22,.14)', color: C.greenInk },
@@ -52,7 +52,7 @@ export function AccountPanel({ server }: { server: ServerLink }) {
                 <Td>{p.symbol ?? '—'} <span style={{ color: C.faint }}>{p.productType ?? ''}</span></Td>
                 <Td mono>{num(p.netQty)}</Td>
                 <Td mono>{rupees((p.netQty ?? 0) >= 0 ? p.buyAvg : p.sellAvg)}</Td>
-                <Td mono style={{ color: (p.unrealizedProfit ?? 0) < 0 ? C.neg : C.pos }}>{p.unrealizedProfit === null ? '—' : signedRupees(p.unrealizedProfit)}</Td>
+                <Td mono style={{ color: (p.unrealizedProfit ?? 0) < 0 ? C.neg : C.pos }}>{p.unrealizedProfit !== null && p.unrealizedProfit > 0 ? '+' : ''}{inr(p.unrealizedProfit)}</Td>
               </tr>
             ))}
           </Rows>
