@@ -75,7 +75,7 @@ export function runPollText(s: RunPoll): string {
 
 /* ── live run ── */
 
-export const ACTIVE_LIVE: readonly LiveStatus[] = ['entering', 'holding', 'exiting']
+export const ACTIVE_LIVE: readonly LiveStatus[] = ['armed', 'entering', 'holding', 'exiting']
 export const isLiveActive = (s: LiveStatus) => ACTIVE_LIVE.includes(s)
 
 export type LivePoll = {
@@ -151,6 +151,7 @@ export const liveInProgress = (s: LivePoll) => !!s.id && (!s.run || isLiveActive
 export const liveBlocked = (s: LivePoll) => liveInProgress(s) || needsAttention(s)
 
 export const STAGE_TEXT: Record<LiveStatus, string> = {
+  armed: 'Armed: checking your conditions at every bar close; nothing bought yet',
   entering: 'Entering: BUY order working',
   holding: 'Holding 1 share: watching target, stop and 15:10 square-off',
   exiting: 'Exiting: SELL order working',
@@ -158,6 +159,7 @@ export const STAGE_TEXT: Record<LiveStatus, string> = {
   entry_not_filled: 'Entry not filled (cancelled)',
   entry_rejected: 'Entry refused (nothing bought)',
   stopped: 'Stopped before buying',
+  no_signal: 'No signal by the 15:00 IST cutoff (nothing bought)',
   needs_attention: 'Needs attention',
   acknowledged: 'Acknowledged',
 }

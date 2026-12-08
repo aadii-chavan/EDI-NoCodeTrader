@@ -4,7 +4,9 @@
  *   LiveRunCurrent: the tracked run from the server: stage, fill, target,
  *     stop, price, history, Stop and Acknowledge. Top of the Live Monitor,
  *     and in the Builder's Run live section.
- *   LiveRunStart: starts one immediate-entry run of 1 share for a strategy.
+ *   LiveRunStart: starts one run of 1 share for a strategy: "Enter when
+ *     conditions match" (default; the server arms the run and checks the
+ *     conditions at every bar close) or "Enter now (test only)".
  *     DRY when the server is in dry-run mode (no confirm is sent); when real
  *     sends are enabled the user types the phrase, sent once, never stored.
  *     Refused without a take profit or stop loss.
@@ -16,9 +18,10 @@ import { C, F, NEG } from '../lib/theme'
 import { istClock, shareGrammar, shares } from '../lib/uiFormat'
 import { Eyebrow, LinkBtn, PrimaryBtn } from './ui'
 import { liveRunMode } from '../server/mode'
-import { CONFIRM_PHRASE, LIVE_LIMITS, exitsText, planLiveStart } from '../server/liveStart'
+import { CONFIRM_PHRASE, LIVE_LIMITS, entryChoices, exitsText, liveWarnings, planLiveStart } from '../server/liveStart'
+import type { LiveEntry } from '../server/liveStart'
 import { EXIT_TEXT, STAGE_TEXT, isLiveActive, liveBlocked, needsAttention } from '../server/poll'
-import type { LiveRun } from '../server/api'
+import type { LiveCheck, LiveRun } from '../server/api'
 import type { LiveRunLink } from '../server/useLiveRun'
 import type { ServerLink } from '../server/useServer'
 
@@ -65,7 +68,67 @@ export function LiveRunCurrent({ live, emptyText, strategyName }: { live: LiveRu
       </div>
       {s.error && <div style={{ ...note, color: NEG, marginTop: 10 }}>{s.error}</div>}
       {!run && <div style={{ ...note, marginTop: 14 }}>Loading live run {s.id}…</div>}
+      {run && run.checks && run.checks.length > 0 && <ChecksView checks={run.checks} nextCheckAt={run.status === 'armed' ? run.nextCheckAt ?? null : null} />}
+      {run && run.status === 'armed' && (!run.checks || run.checks.length === 0) && (
+        <div style={{ ...note, marginTop: 14 }}>
+          Armed. {run.nextCheckAt ? `First check at ${istClock(run.nextCheckAt)} IST.` : 'Waiting for the first bar close.'}
+        </div>
+      )}
       {run && <RunView run={run} />}
+    </div>
+  )
+}
+
+const OUTCOME_TEXT: Record<LiveCheck['outcome'], string> = {
+  no_match: 'No match', match: 'Matched: entry placed', stale: 'Matched on a stale bar: ignored',
+  outside_window: 'Matched outside your time window: ignored', after_cutoff: 'Matched after 15:00 IST: ignored',
+}
+const val = (v: number | null) => (v === null ? 'n/a' : (Math.round(v * 100) / 100).toLocaleString('en-IN'))
+
+/** The latest check in full, and the few before it in one line each: shows the conditions really are evaluated. */
+function ChecksView({ checks, nextCheckAt }: { checks: LiveCheck[]; nextCheckAt: number | null }) {
+  const latest = checks[checks.length - 1]
+  const earlier = checks.slice(-6, -1).reverse()
+  return (
+    <div style={{ marginTop: 18 }}>
+      <Eyebrow>Condition checks · {checks.length} so far{nextCheckAt ? ` · next at ${istClock(nextCheckAt)} IST` : ''}</Eyebrow>
+      <div style={{ marginTop: 10, padding: '14px 16px', borderRadius: 14, background: C.surfaceAlt }}>
+        <div style={{ font: `600 12.5px/1.5 ${F.body}` }}>
+          Latest: {istClock(latest.at)} IST on the {latest.barTime === null ? 'missing' : istClock(latest.barTime)} bar ·{' '}
+          <span style={{ color: latest.outcome === 'match' ? C.greenInk : latest.matched ? '#8d5a07' : C.muted }}>{OUTCOME_TEXT[latest.outcome]}</span>
+        </div>
+        <table style={{ marginTop: 8, borderCollapse: 'collapse', font: `500 12px/1.5 ${F.body}`, width: '100%' }}>
+          <thead>
+            <tr style={{ color: C.faint, textAlign: 'left' }}>
+              <th style={{ padding: '4px 8px 4px 0', fontWeight: 600 }}>Condition</th>
+              <th style={{ padding: '4px 8px', fontWeight: 600 }}>Left</th>
+              <th style={{ padding: '4px 8px', fontWeight: 600 }}>Right</th>
+              <th style={{ padding: '4px 0 4px 8px', fontWeight: 600 }}>Met</th>
+            </tr>
+          </thead>
+          <tbody>
+            {latest.conditions.map((c, i) => (
+              <tr key={i} style={{ borderTop: `1px solid ${C.line2}` }}>
+                <td style={{ padding: '6px 8px 6px 0' }}>{i + 1} · {c.timeframe}</td>
+                <td style={{ padding: '6px 8px', fontFamily: F.mono }}>{c.left.label} {val(c.left.value)}</td>
+                <td style={{ padding: '6px 8px', fontFamily: F.mono }}>{c.right.label} {val(c.right.value)}</td>
+                <td style={{ padding: '6px 0 6px 8px', fontWeight: 700, color: c.pass ? C.greenInk : C.muted }}>{c.pass ? 'Yes' : 'No'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {latest.conditions.length > 1 && <div style={{ ...note, marginTop: 6 }}>Joined with {latest.join}: the whole rule {latest.matched ? 'matched' : 'did not match'}.</div>}
+      </div>
+      {earlier.length > 0 && (
+        <ol style={{ listStyle: 'none', padding: 0, margin: '10px 0 0' }}>
+          {earlier.map(c => (
+            <li key={c.at} style={{ ...note, display: 'flex', gap: 12 }}>
+              <span style={{ fontFamily: F.mono, flex: 'none' }}>{istClock(c.at)}</span>
+              <span>{c.conditions.map(x => `${x.left.label} ${val(x.left.value)} vs ${x.right.label} ${val(x.right.value)}`).join('; ')} · {OUTCOME_TEXT[c.outcome]}</span>
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   )
 }
@@ -76,6 +139,9 @@ export function LiveRunStart({ server, live, spec, strategyId }: {
 }) {
   // The phrase lives only in this input's state: cleared on send, never saved.
   const [typed, setTyped] = useState('')
+  const choices = entryChoices(spec)
+  const [picked, setPicked] = useState<LiveEntry>('conditions')
+  const entry: LiveEntry = choices.includes(picked) ? picked : choices[0]
   const status = server.status
   if (status.state !== 'online') {
     return <div style={note}>Run live needs the server. {status.state === 'offline' ? 'It is offline.' : 'Checking the connection…'}</div>
@@ -83,7 +149,8 @@ export function LiveRunStart({ server, live, spec, strategyId }: {
   const s = live.state
   const mode = status.mode
   const planned = liveRunMode(mode)
-  const plan = planLiveStart(spec, mode, typed)
+  const plan = planLiveStart(spec, mode, typed, entry)
+  const warnings = liveWarnings(spec, entry)
   const blocked = liveBlocked(live.state)
   const canStart = plan.ok && !blocked && !s.busy
   const exits = exitsText(spec)
@@ -97,7 +164,7 @@ export function LiveRunStart({ server, live, spec, strategyId }: {
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-        <Eyebrow>Run live · 1 share · immediate entry</Eyebrow>
+        <Eyebrow>Run live · 1 share</Eyebrow>
         <span
           style={{
             padding: '5px 10px', borderRadius: 999, font: `700 9px/1 ${F.body}`, letterSpacing: '.14em',
@@ -109,12 +176,31 @@ export function LiveRunStart({ server, live, spec, strategyId }: {
         </span>
       </div>
 
+      <fieldset style={{ border: 'none', padding: 0, margin: '14px 0 4px', display: 'flex', flexWrap: 'wrap', gap: 18 }}>
+        <legend style={{ ...note, padding: 0, marginBottom: 8, fontWeight: 700, color: C.ink }}>Entry</legend>
+        {choices.includes('conditions') && (
+          <label style={{ ...note, display: 'inline-flex', alignItems: 'center', gap: 8, color: C.ink, cursor: 'pointer' }}>
+            <input type="radio" name="live-entry" checked={entry === 'conditions'} onChange={() => setPicked('conditions')} />
+            Enter when conditions match
+          </label>
+        )}
+        <label style={{ ...note, display: 'inline-flex', alignItems: 'center', gap: 8, color: C.ink, cursor: 'pointer' }}>
+          <input type="radio" name="live-entry" checked={entry === 'now'} onChange={() => setPicked('now')} />
+          Enter now (test only)
+        </label>
+      </fieldset>
+
       <p style={{ ...note, margin: '10px 0 8px', maxWidth: 660 }}>
-        Buys 1 share of <b>{spec.action.symbol || '(no stock chosen)'}</b> at once with a LIMIT order, then sells it at
-        {exits ? <> {exits}, </> : ' '}the 15:10 IST square-off, or when you press Stop. This strategy's conditions are
-        not used for a live run.
+        {entry === 'conditions'
+          ? <>Waits (armed) until this strategy's conditions match on real completed bars, checked about 2 seconds after
+            every bar close until the 15:00 IST entry cutoff, then buys 1 share of <b>{spec.action.symbol || '(no stock chosen)'}</b> with
+            a LIMIT order.</>
+          : <>Test only: buys 1 share of <b>{spec.action.symbol || '(no stock chosen)'}</b> at once with a LIMIT order, without
+            waiting for the conditions.</>}
+        {' '}It sells at{exits ? <> {exits}, </> : ' '}the 15:10 IST square-off, or when you press Stop.
         {planned === 'DRY' && ' The server is in dry-run mode: no orders are sent and fills are simulated at the last price.'}
       </p>
+      {warnings.map(w => <div key={w} style={{ ...note, color: '#8d5a07', marginBottom: 8, maxWidth: 660 }}>{w}</div>)}
       <ul style={{ ...note, margin: '0 0 16px', paddingLeft: 18 }}>
         {LIVE_LIMITS.map(l => <li key={l}>{l}</li>)}
       </ul>

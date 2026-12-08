@@ -63,8 +63,20 @@ export type RunInfo = {
 }
 
 export type LiveStatus =
-  | 'entering' | 'holding' | 'exiting' | 'closed' | 'entry_not_filled' | 'entry_rejected'
-  | 'stopped' | 'needs_attention' | 'acknowledged'
+  | 'armed' | 'entering' | 'holding' | 'exiting' | 'closed' | 'entry_not_filled' | 'entry_rejected'
+  | 'stopped' | 'no_signal' | 'needs_attention' | 'acknowledged'
+
+/** One armed check (apps/server/src/live/armed.ts LiveCheck). */
+export type LiveCheckSide = { label: string; value: number | null }
+export type LiveCheck = {
+  at: number
+  boundary: number
+  barTime: number | null
+  join: 'AND' | 'OR'
+  conditions: { text: string; pass: boolean; left: LiveCheckSide; right: LiveCheckSide; timeframe: string; barTime: number | null; lagBars: number | null }[]
+  matched: boolean
+  outcome: 'no_match' | 'match' | 'stale' | 'outside_window' | 'after_cutoff'
+}
 export type ExitReason = 'target' | 'stop' | 'squareoff' | 'manual_stop'
 export type LiveOrderRef = {
   correlationId: string
@@ -97,6 +109,10 @@ export type LiveRun = {
   exitPrice: number | null
   stopRequested: boolean
   history: { at: number; event: string }[]
+  /** Absent on runs from before conditional entry (they were immediate). */
+  entryMode?: 'condition' | 'immediate'
+  nextCheckAt?: number | null
+  checks?: LiveCheck[]
 }
 export type LiveStarted = { id: string; status: LiveStatus; mode: 'REAL' | 'DRY'; target: OrderTarget; label: ModeLabel }
 

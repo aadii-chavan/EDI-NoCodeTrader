@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { defaultSpec } from '@nct/core'
 import type { ModeInfo } from './api'
-import { CONFIRM_PHRASE, NO_EXIT_REASON, exitsText, liveSpecOf, planLiveStart } from './liveStart'
+import { CONFIRM_PHRASE, NO_EXIT_REASON, entryChoices, exitsText, liveIneligible, liveSpecOf, liveWarnings, planLiveStart } from './liveStart'
 
 const mode = (dryRun: boolean): ModeInfo => ({
   env: 'live', dryRun, label: dryRun ? 'LIVE DATA' : 'LIVE', orders: { target: 'live', url: 'u', credentials: 'c', realSends: '' },
@@ -11,7 +11,7 @@ const spec = defaultSpec('WIPRO', 500)
 describe('planLiveStart', () => {
   it('dry-run server: DRY, no confirm field, whatever was typed', () => {
     for (const typed of ['', CONFIRM_PHRASE, 'junk']) {
-      expect(planLiveStart(spec, mode(true), typed)).toEqual({ ok: true, mode: 'DRY', spec: liveSpecOf(spec), confirm: undefined })
+      expect(planLiveStart(spec, mode(true), typed)).toEqual({ ok: true, mode: 'DRY', spec, confirm: undefined })
     }
   })
 
@@ -22,12 +22,36 @@ describe('planLiveStart', () => {
     }
   })
 
-  it('needs a server and a BUY strategy; sends an immediate entry with the strategy exits', () => {
+  it('needs a server and a BUY strategy', () => {
     expect(planLiveStart(spec, null, CONFIRM_PHRASE)).toMatchObject({ ok: false })
     const sell = { ...spec, action: { ...spec.action, side: 'SELL' as const } }
     expect(planLiveStart(sell, mode(true), '')).toMatchObject({ ok: false, reason: expect.stringMatching(/only buy/) })
-    const live = liveSpecOf(spec)
-    expect(live).toMatchObject({ entryMode: 'immediate', conditions: [], action: spec.action, exits: spec.exits })
+  })
+
+  it('"Enter when conditions match" (default) sends the strategy with its conditions; "Enter now" is an explicit immediate entry', () => {
+    expect(entryChoices(spec)).toEqual(['conditions', 'now'])
+    const cond = planLiveStart(spec, mode(true), '')
+    expect(cond).toMatchObject({ ok: true, spec: { entryMode: 'condition', conditions: spec.conditions } })
+    const now = planLiveStart(spec, mode(true), '', 'now')
+    expect(now).toMatchObject({ ok: true, spec: { entryMode: 'immediate', conditions: [], action: spec.action, exits: spec.exits } })
+    expect(liveSpecOf(spec, 'conditions')).toBe(spec)
+    // A strategy without conditions can only enter now.
+    const bare = liveSpecOf(spec, 'now')
+    expect(entryChoices(bare)).toEqual(['now'])
+    expect(planLiveStart(bare, mode(true), '')).toMatchObject({ ok: true })
+    expect(liveIneligible(bare, 'conditions')).toMatch(/no conditions/)
+  })
+
+  it('refuses an invalid strategy or an unsupported stock, and warns for daily conditions', () => {
+    const blank = { ...spec, conditions: [{ ...spec.conditions[0], symbol: '' }] }
+    expect(planLiveStart(blank, mode(true), '')).toMatchObject({ ok: false, reason: expect.stringMatching(/^Fix the strategy first/) })
+    const itc = { ...spec, action: { ...spec.action, symbol: 'ITC' } }
+    expect(planLiveStart(itc, mode(true), '')).toMatchObject({ ok: false, reason: expect.stringMatching(/not a listed instrument/) })
+    const daily = { ...spec, conditions: [{ ...spec.conditions[0], timeframe: '1D' as const }] }
+    expect(liveWarnings(daily, 'conditions')).toEqual([expect.stringMatching(/once per completed daily bar/)])
+    expect(liveWarnings(daily, 'now')).toEqual([])
+    const fast = { ...spec, conditions: [{ ...spec.conditions[0], timeframe: '5m' as const }] }
+    expect(liveWarnings(fast, 'conditions')).toEqual([])
   })
 })
 
