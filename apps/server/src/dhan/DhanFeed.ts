@@ -179,6 +179,21 @@ export class DhanFeed implements MarketFeed {
     return null
   }
 
+  /** Start time of the latest 1-minute bar loaded for `symbol` on `now`'s day, or null. */
+  latestMinute(symbol: string, now: number): number | null {
+    return this.minutes.get(symbol)?.get(istDayStart(now))?.at(-1)?.t ?? null
+  }
+
+  /**
+   * Fetches today's 1-minute candles of `symbols` again (one Data API request
+   * each, through the same rate-limited client as everything else). Only
+   * today: history already loaded is not fetched again.
+   */
+  async refreshToday(symbols: readonly string[], now: number): Promise<void> {
+    const day = istDayStart(now)
+    for (const s of [...new Set(symbols)]) this.setMinuteDays(s, await this.store.minuteDays(this.instrument(s), day, day, now))
+  }
+
   /** Last polled LTP of a symbol (for display and checks). */
   lastQuote(symbol: string): Quote | null {
     return this.quotes.get(symbol) ?? null

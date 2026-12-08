@@ -4,12 +4,13 @@
  * second, a 1-minute candle refresh each minute, market hours only) runs
  * between start() and stop().
  */
-import { isMarketOpen } from '@nct/core'
+import { MINUTE_MS, isMarketOpen } from '@nct/core'
 import type { Bar, Timeframe } from '@nct/core'
 import type { CandleStore, Instrument } from './dhan/candles'
 import type { DhanClient } from './dhan/client'
 import { DhanFeed } from './dhan/DhanFeed'
 import type { DhanFeedOptions } from './dhan/DhanFeed'
+import { historyNeeds } from './dhan/DhanFeed'
 
 export interface Market {
   /** Price now, or null when the feed has none (closed market or no recent data). */
@@ -79,6 +80,27 @@ export class DhanMarket implements Market {
 
   async bars(symbol: string, timeframe: Timeframe, count: number, now: number): Promise<Bar[]> {
     return (await this.ready(symbol, now)).getBars(symbol, timeframe, count, now)
+  }
+
+  /** Loads the history `requests` need for `symbols` (once; later calls only add what is missing). */
+  async prepare(symbols: readonly string[], requests: { timeframe: Timeframe; count: number }[], now: number): Promise<void> {
+    for (const s of symbols) await this.ready(s, now)
+    await this.feed!.prime(symbols, now, historyNeeds(requests, 0))
+  }
+
+  /**
+   * Completed bars for an armed check: from memory, after refreshing today's
+   * 1-minute candles of `symbol` only if the minute that just closed is
+   * missing (the feed's own loop refreshes about 3 s after each minute, so
+   * this usually fetches once per check, sometimes not at all).
+   */
+  async latestBars(symbol: string, timeframe: Timeframe, count: number, now: number): Promise<Bar[]> {
+    const feed = await this.ready(symbol, now)
+    if (timeframe !== '1D' && isMarketOpen(now - MINUTE_MS)) {
+      const closed = Math.floor(now / MINUTE_MS) * MINUTE_MS - MINUTE_MS
+      if ((feed.latestMinute(symbol, now) ?? -Infinity) < closed) await feed.refreshToday([symbol], now)
+    }
+    return feed.getBars(symbol, timeframe, count, now)
   }
 
   start(): void {

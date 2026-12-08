@@ -3,8 +3,9 @@
  * run started from the script takes exactly the path POST /live-runs takes.
  */
 import type { DhanEnv } from '../config'
+import { historyFor } from '@nct/core'
 import { lastPrice } from '../market'
-import type { Market } from '../market'
+import type { DhanMarket, Market } from '../market'
 import type { OrderManager } from '../orders/manager'
 import { JsonFileLiveRunStore, LiveRunService } from './service'
 import type { Schedule } from './service'
@@ -12,7 +13,8 @@ import type { Schedule } from './service'
 export function createLiveRunService(o: {
   config: { env: DhanEnv; dryRun: boolean; cacheDir: string }
   dhan: { resolve(symbols: readonly string[]): Promise<{ tick: number | null }[]> }
-  market: Market
+  /** Quotes and bars; with latestBars/prepare (DhanMarket) armed checks use fresh bars and preload history. */
+  market: Market & Partial<Pick<DhanMarket, 'latestBars' | 'prepare'>>
   orders: OrderManager
   log: (m: string) => void
   redact: (s: string) => string
@@ -25,6 +27,11 @@ export function createLiveRunService(o: {
       orders: o.orders, now: o.now ?? Date.now, log: o.log,
       lastPrice: (symbol, now) => lastPrice(o.market, symbol, now),
       tick: async symbol => (await o.dhan.resolve([symbol]))[0]?.tick ?? null,
+      bars: (symbol, tf, count, now) => (o.market.latestBars ? o.market.latestBars(symbol, tf, count, now) : o.market.bars(symbol, tf, count, now)),
+      prepare: async (spec, now) => {
+        const symbols = [...new Set(spec.conditions.flatMap(c => (c.kind === 'compare' ? [c.symbol, c.symbol2] : [c.symbol])))]
+        await o.market.prepare?.(symbols, spec.conditions.map(c => ({ timeframe: c.timeframe, count: historyFor(c) })), now)
+      },
     },
   })
 }
