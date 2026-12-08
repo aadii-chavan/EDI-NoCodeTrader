@@ -2,6 +2,7 @@ import { C, F, shadowPop, shadowSm } from '../lib/theme'
 import { HoverBtn } from './Hoverable'
 import type { App } from '../state/useApp'
 import { BrokerPill } from './ServerStatus'
+import { MarketStatusPill } from './MarketStatusPill'
 import type { ServerLink } from '../server/useServer'
 
 export function Chrome({ app, server }: { app: App; server: ServerLink }) {
@@ -72,6 +73,7 @@ export function Chrome({ app, server }: { app: App; server: ServerLink }) {
         <div style={{ flex: 1 }} />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, position: 'relative' }}>
+          <MarketStatusPill />
           <BrokerPill status={server.status} />
 
           <HoverBtn
