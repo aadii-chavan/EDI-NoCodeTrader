@@ -1,10 +1,12 @@
 import { toast } from '../lib/toasts'
 import { useState } from 'react'
-import { C, F, NEG, shadowSm } from '../lib/theme'
+import type { ReactNode } from 'react'
+import { C, F, NEG, SHADOW, SPACE, TYPE, shadowSm } from '../lib/theme'
 import { HoverBtn } from '../components/Hoverable'
 import {
   BackLink, Eyebrow, Label, LinkBtn, PrimaryBtn, Section, SelectField, Segmented,
   Sentence, TextField, Toggle,
+  SectionHead,
 } from '../components/ui'
 import type { App, CondField } from '../state/useApp'
 import { RealDataRun, RealPrice } from '../components/ServerPanels'
@@ -18,7 +20,7 @@ import { brokerPill } from '../server/mode'
 
 export function Builder({ app, server, live }: { app: App; server: ServerLink; live: LiveRunLink }) {
   return (
-    <div style={{ maxWidth: 920, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
+    <div style={{ maxWidth: 920, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: SPACE.xl, minWidth: 0 }}>
       <BackLink onClick={app.goStrategies} style={{ marginBottom: -8 }}>All strategies</BackLink>
       <Header app={app} />
 
@@ -30,19 +32,52 @@ export function Builder({ app, server, live }: { app: App; server: ServerLink; l
 
       <ActionArea app={app} server={server} live={live} />
       <Advanced app={app} server={server} />
+      <StickyActions app={app} server={server} />
     </div>
   )
 }
 
-/** "1 · Stock" style heading shared by the numbered sections. */
-function StepHead({ n, title, hint }: { n: number; title: string; hint?: string }) {
+const jumpTo = (id: string) => {
+  const el = document.getElementById(id)
+  if (!el) return
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  el.focus({ preventScroll: true })
+}
+
+/**
+ * Always in reach at the bottom of the Builder: Save draft saves at once;
+ * Run on real data and Run live take you to their sections, where each
+ * starts (Run live keeps its entry choice and confirmation there).
+ */
+function StickyActions({ app, server }: { app: App; server: ServerLink }) {
+  const online = server.status.state === 'online'
   return (
-    <div style={{ marginBottom: 20 }}>
-      <Eyebrow style={{ marginBottom: 9 }}>Section {n}</Eyebrow>
-      <h2 style={{ margin: 0, font: `600 27px/1 ${F.display}`, letterSpacing: '-.03em' }}>
-        {n} · {title}
-      </h2>
-      {hint && <div style={{ marginTop: 8, font: `500 12.5px/1.5 ${F.body}`, color: C.muted }}>{hint}</div>}
+    <div
+      role="region"
+      aria-label="Strategy actions"
+      style={{
+        position: 'sticky', bottom: SPACE.lg, zIndex: 30, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: SPACE.md,
+        padding: '12px 14px 12px 20px', borderRadius: 999, background: C.ink, color: C.inkInv, boxShadow: SHADOW.raised,
+      }}
+    >
+      <span style={{ font: TYPE.caption, color: 'rgba(253,252,249,.75)', flex: '1 1 160px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {app.isDraft ? (app.saveText || 'Draft') : 'Saved'}
+      </span>
+      {app.isDraft && (
+        <button type="button" className="nct-bar-btn nct-bar-btn-primary" onClick={() => { app.saveDraft(); toast('Saved') }}>Save draft</button>
+      )}
+      <button type="button" className="nct-bar-btn" onClick={() => jumpTo('builder-real-data')} disabled={!online} title={online ? undefined : 'Needs the server'}>Run on real data</button>
+      <button type="button" className="nct-bar-btn" onClick={() => jumpTo('builder-run-live')} disabled={!online} title={online ? undefined : 'Needs the server'}>Run live</button>
+    </div>
+  )
+}
+
+/** The numbered section heading: the shared SectionHead (as on the Live Monitor) and an optional hint. */
+function StepHead({ n, title, hint, action }: { n: number; title: string; hint?: string; action?: ReactNode }) {
+  return (
+    <div style={{ marginBottom: SPACE.xl }}>
+      <SectionHead step={n} title={title} action={action} />
+      {hint && <div style={{ marginTop: -SPACE.sm, font: TYPE.caption, color: C.muted }}>{hint}</div>}
     </div>
   )
 }
@@ -128,6 +163,7 @@ function ActionArea({ app, server, live }: { app: App; server: ServerLink; live:
         </div>
       </Section>
 
+      <div id="builder-real-data" tabIndex={-1} style={{ scrollMarginTop: SPACE.xl, outline: 'none' }}>
       {online
         ? <RealDataRun server={server} spec={app.spec} blocked={blocked} />
         : (
@@ -138,8 +174,10 @@ function ActionArea({ app, server, live }: { app: App; server: ServerLink; live:
             </div>
           </Section>
         )}
+      </div>
 
-      <Section style={{ boxShadow: undefined }}>
+      <Section style={{ boxShadow: undefined, scrollMarginTop: SPACE.xl }}>
+        <div id="builder-run-live" tabIndex={-1} style={{ outline: 'none' }} />
         <LiveRunCurrent live={live} strategyName={owner ? displayName(owner) : null} />
         <div style={{ marginTop: live.state.id ? 22 : 0 }}>
           <LiveRunStart server={server} live={live} spec={app.spec} strategyId={app.state.selectedId} />
@@ -253,20 +291,7 @@ function StatusChip({
 function Conditions({ app, server }: { app: App; server: ServerLink }) {
   return (
     <Section>
-      <div
-        style={{
-          display: 'flex', alignItems: 'baseline', justifyContent: 'space-between',
-          gap: 14, marginBottom: 22,
-        }}
-      >
-        <div>
-          <Eyebrow style={{ marginBottom: 9 }}>Section 2</Eyebrow>
-          <h2 style={{ margin: 0, font: `600 27px/1 ${F.display}`, letterSpacing: '-.03em' }}>
-            2 · Conditions
-          </h2>
-        </div>
-        <div style={{ font: `500 12px/1 ${F.mono}`, color: C.faint }}>{app.condCount}/3</div>
-      </div>
+      <StepHead n={2} title="Conditions" action={<span style={{ font: `500 12px/1 ${F.mono}`, color: C.faint }}>{app.condCount}/3</span>} />
 
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         {app.conds.map(c => (
@@ -724,26 +749,24 @@ function ExitRules({ app }: { app: App }) {
   const S = app.state
   return (
     <Section style={{ padding: '24px 28px', boxShadow: shadowSm }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <Eyebrow>Section 4</Eyebrow>
-          <h2 style={{ margin: 0, font: `600 20px/1 ${F.display}`, letterSpacing: '-.02em' }}>
-            4 · Exits (take profit, stop loss)
-          </h2>
-        </div>
-        <HoverBtn
-          onClick={app.toggleExit}
-          hover={{ background: C.hover }}
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: 9, padding: '11px 18px',
-            borderRadius: 999, border: '1px solid rgba(20,20,15,.14)', background: 'transparent',
-            cursor: 'pointer', font: `700 10px/1 ${F.body}`, letterSpacing: '.12em',
-            textTransform: 'uppercase', color: C.ink,
-          }}
-        >
-          {app.exitBtnLabel}
-        </HoverBtn>
-      </div>
+      <StepHead
+        n={4}
+        title="Exits (take profit, stop loss)"
+        action={(
+          <HoverBtn
+            onClick={app.toggleExit}
+            hover={{ background: C.hover }}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: 9, padding: '11px 18px',
+              borderRadius: 999, border: '1px solid rgba(20,20,15,.14)', background: 'transparent',
+              cursor: 'pointer', font: `700 10px/1 ${F.body}`, letterSpacing: '.12em',
+              textTransform: 'uppercase', color: C.ink,
+            }}
+          >
+            {app.exitBtnLabel}
+          </HoverBtn>
+        )}
+      />
 
       {S.exitOpen && (
         <div
