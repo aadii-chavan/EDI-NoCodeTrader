@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { C, F, RADIUS, SHADOW } from '../lib/theme'
+import { C, F, RADIUS, SHADOW, SPACE, TYPE } from '../lib/theme'
 import { HoverBtn } from './Hoverable'
 import type { Pill } from '../state/types'
 
@@ -44,6 +44,20 @@ const cardStyle: CSSProperties = {
   borderRadius: RADIUS.card,
   padding: 28,
   boxShadow: SHADOW.card,
+}
+
+/** A section title shared by the Monitor and the Builder: title, optional note, optional step number. */
+export function SectionHead({ title, note, step, action }: { title: string; note?: string; step?: number; action?: ReactNode }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px', marginBottom: SPACE.lg }}>
+      {step !== undefined && (
+        <span aria-hidden style={{ width: 26, height: 26, borderRadius: '50%', background: C.ink, color: C.lime, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', font: `700 12px/1 ${F.body}` }}>{step}</span>
+      )}
+      <h2 style={{ margin: 0, font: TYPE.h3, letterSpacing: '-.01em' }}>{step !== undefined && <span className="nct-sr-only">Step {step}: </span>}{title}</h2>
+      {note && <span style={{ font: TYPE.micro, letterSpacing: '.13em', textTransform: 'uppercase', color: C.faint }}>{note}</span>}
+      {action && <span style={{ marginLeft: 'auto' }}>{action}</span>}
+    </div>
+  )
 }
 
 export function Section({ children, style }: { children: ReactNode; style?: CSSProperties }) {

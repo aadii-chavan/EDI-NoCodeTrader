@@ -23,6 +23,7 @@ import { EXIT_TEXT, STAGE_TEXT, isLiveActive, liveBlocked, liveStoppable, needsA
 import type { LiveCheck, LiveRun } from '../server/api'
 import type { LiveRunLink } from '../server/useLiveRun'
 import type { ServerLink } from '../server/useServer'
+import { LiveHeroHead, PriceBarView, StageStepper } from './LiveHero'
 
 const note = { font: `500 12px/1.6 ${F.body}`, color: C.muted } as const
 const px = (p: number | null | undefined) => inr(p)
@@ -56,6 +57,13 @@ export function LiveRunCurrent({ live, emptyText, strategyName }: { live: LiveRu
           <PrimaryBtn onClick={live.ack} disabled={!!s.busy}>
             {s.busy === 'ack' ? 'Acknowledging…' : 'Acknowledge'}
           </PrimaryBtn>
+        </div>
+      )}
+      {run && (
+        <div style={{ marginBottom: 18 }}>
+          <LiveHeroHead run={run} />
+          <StageStepper run={run} />
+          <PriceBarView run={run} />
         </div>
       )}
       {strategyName && <div style={{ ...note, marginBottom: 10 }}>Started from <b>{strategyName}</b>.</div>}

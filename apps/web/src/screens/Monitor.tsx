@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { C, F, shadowSm } from '../lib/theme'
+import { C, F, SHADOW, TYPE, shadowSm } from '../lib/theme'
 import { HoverBtn } from '../components/Hoverable'
-import { BackLink, Eyebrow, LinkBtn, PrimaryBtn, Section, Sentence } from '../components/ui'
+import { BackLink, LinkBtn, PrimaryBtn, Section, SectionHead, Sentence } from '../components/ui'
 import { LiveRunCurrent, LiveRunStart } from '../components/LiveRunPanel'
 import { AccountPanel } from '../components/AccountPanel'
 import { PriceStrip } from '../components/PriceStrip'
@@ -26,10 +26,10 @@ export function Monitor({ app, server, live }: { app: App; server: ServerLink; l
   return (
     <div style={{ maxWidth: 1180, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 22 }}>
       <BackLink onClick={app.goStrategies} style={{ marginBottom: -8 }}>All strategies</BackLink>
-      <h1 style={{ margin: 0, font: `700 62px/.98 ${F.display}`, letterSpacing: '-.045em' }}>Live Monitor</h1>
+      <h1 style={{ margin: 0, font: TYPE.hero, letterSpacing: '-.045em' }}>Live Monitor</h1>
 
-      <Section style={{ boxShadow: undefined }}>
-        <div style={{ marginBottom: 14 }}><Eyebrow>Current live run · from the server</Eyebrow></div>
+      <Section style={{ boxShadow: SHADOW.raised, borderTop: `4px solid ${C.lime}` }}>
+        <SectionHead title="Current live run" note="from the server" />
         {server.status.state !== 'online' && !live.state.id ? (
           <div style={{ font: `500 13px/1.6 ${F.body}`, color: C.muted }}>
             {server.status.state === 'offline' ? 'The server is offline, so live runs can\'t be shown or started.' : 'Checking the server…'}
@@ -49,12 +49,12 @@ export function Monitor({ app, server, live }: { app: App; server: ServerLink; l
       </Section>
 
       <Section style={{ boxShadow: undefined }}>
-        <div style={{ marginBottom: 14 }}><Eyebrow>Your Dhan account · read-only</Eyebrow></div>
+        <SectionHead title="Your Dhan account" note="read-only" />
         <AccountPanel server={server} />
       </Section>
 
       <Section style={{ boxShadow: undefined }}>
-        <div style={{ marginBottom: 14 }}><Eyebrow>Your strategies</Eyebrow></div>
+        <SectionHead title="Your strategies" />
         {rows.length === 0 ? (
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
             <span style={{ font: `500 13px/1.6 ${F.body}`, color: C.muted }}>No strategies yet. Saved drafts appear here.</span>
