@@ -1,9 +1,10 @@
 import { toast } from '../lib/toasts'
-import { useCallback, useEffect, useReducer, useState } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { LIVE_IDLE, LIVE_POLL_MS, livePoll, livePollsAgain } from './poll'
 import type { LivePoll } from './poll'
 import type { LiveStartPlan } from './liveStart'
 import type { ServerLink } from './useServer'
+import type { ApiResult, LiveStarted } from './api'
 
 /** Only the run id is kept (so a needs-attention banner survives a reload). Never the confirm phrase. */
 export const LIVE_RUN_KEY = 'nct.liveRunId'
@@ -62,8 +63,27 @@ export type LiveRunLink = {
   clear: () => void
 }
 
+/**
+ * What follows a start answer. Only a start the server accepted records the
+ * owner, confirms with a toast and calls `onStarted` (the app opens the Live
+ * Monitor); a refused or failed start changes nothing here (its error shows
+ * where the user pressed Start).
+ */
+export function afterLiveStart(
+  result: ApiResult<LiveStarted>, strategyId: string | null,
+  o: { setOwner: (owner: Owner | null) => void; toast: (text: string) => void; onStarted?: (id: string) => void },
+): void {
+  if (!result.ok) return
+  o.setOwner(strategyId ? { runId: result.data.id, strategyId } : null)
+  o.toast(result.data.status === 'armed' ? `Run started (${result.data.mode}): armed` : `Run started (${result.data.mode})`)
+  o.onStarted?.(result.data.id)
+}
+
 /** A live run: POST /live-runs, then GET /live-runs/:id every 2 s while it is in progress. */
-export function useLiveRun(server: ServerLink): LiveRunLink {
+export function useLiveRun(server: ServerLink, opts: { onStarted?: (id: string) => void } = {}): LiveRunLink {
+  // The latest callback, without restarting anything when it changes.
+  const onStarted = useRef(opts.onStarted)
+  useEffect(() => { onStarted.current = opts.onStarted })
   const [state, dispatch] = useReducer(livePoll, LIVE_IDLE, s => {
     const id = savedId()
     return id ? livePoll(s, { type: 'resume', id }) : s
@@ -92,11 +112,8 @@ export function useLiveRun(server: ServerLink): LiveRunLink {
   const start = useCallback((plan: Extract<LiveStartPlan, { ok: true }>, strategyId: string | null) => {
     dispatch({ type: 'request', busy: 'start' })
     void api.startLiveRun(plan.spec, plan.confirm).then(result => {
-      if (result.ok) {
-        setOwner(strategyId ? { runId: result.data.id, strategyId } : null)
-        toast(result.data.status === 'armed' ? `Run started (${result.data.mode}): armed` : `Run started (${result.data.mode})`)
-      }
       dispatch({ type: 'started', result })
+      afterLiveStart(result, strategyId, { setOwner, toast, onStarted: id => onStarted.current?.(id) })
     })
   }, [api])
 

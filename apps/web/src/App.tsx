@@ -22,7 +22,13 @@ export default function App(props: Partial<AppProps> = {}) {
   const server = useServer()
   useRefPrices(server)
   // The one live-run tracker (one poller), shared by the Builder and the Live Monitor.
-  const live = useLiveRun(server)
+  // A live run the server accepted opens the Live Monitor, at the top, where the run is shown.
+  const live = useLiveRun(server, {
+    onStarted: () => {
+      app.goMonitor()
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    },
+  })
 
   return (
     <div style={{ minHeight: '100vh', background: C.bg, padding: '22px 26px 90px' }}>
