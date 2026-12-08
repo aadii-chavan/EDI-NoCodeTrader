@@ -6,13 +6,16 @@
  *   - Real sends only when DRY_RUN=false and the start request carries
  *     confirm="PLACE_REAL_ORDER" (to DHAN_ENV: sandbox or live). Otherwise
  *     the run is DRY: nothing is sent and fills are simulated.
- *   - Only entryMode "immediate", BUY, quantity 1.
+ *   - BUY, quantity 1, a valid spec on listed stocks, at least one exit %.
+ *   - entryMode "condition": the run is ARMED and enters only when the
+ *     strategy's conditions match on real completed bars (live/armed.ts).
+ *     entryMode "immediate": the entry at once (an explicit test choice).
  *   - On start-up, recover() marks any run that was in progress as
  *     needs_attention and sends nothing.
  */
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
-import { INSTRUMENTS, errorsOf, specHash, validateSpec } from '@nct/core'
+import { INSTRUMENTS, errorsOf, istDayStart, specHash, validateSpec } from '@nct/core'
 import type { DhanEnv } from '../config'
 import { JsonDir } from '../jsonDir'
 import { realSendAllowed } from '../orders/guards'
@@ -124,8 +127,11 @@ export class LiveRunService {
     if ('message' in prepared) return { kind: 'invalid', errors: [prepared.message] }
     const spec = prepared.spec
     const errors = errorsOf(validateSpec(spec, INSTRUMENTS)).map(i => `${i.path}: ${i.message}`)
-    if (spec.entryMode !== 'immediate') errors.push('entryMode: live runs support only "immediate" entry.')
     if (spec.action.side !== 'BUY') errors.push('action.side: live runs only buy (no short selling).')
+    const exitSet = (p: number | null) => typeof p === 'number' && p > 0
+    if (!exitSet(spec.exits.takeProfitPct) && !exitSet(spec.exits.stopLossPct)) {
+      errors.push('exits: a live run needs a take profit or a stop loss percentage.')
+    }
     if (b.confirm !== undefined && typeof b.confirm !== 'string') errors.push('confirm must be a string.')
     if (errors.length) return { kind: 'invalid', errors }
     const blocked = await this.blocker()
@@ -135,18 +141,24 @@ export class LiveRunService {
     const mode = gate.allowed ? 'REAL' : 'DRY'
     const now = this.o.deps.now()
     const id = `lr${now.toString(36)}${randomBytes(3).toString('hex')}`.slice(0, 22)
+    const armed = spec.entryMode === 'condition'
     const run: LiveRun = {
       id, createdAt: now, updatedAt: now, spec, specHash: specHash(spec), symbol: spec.action.symbol,
-      target: gate.target, mode, label: runLabel(gate.target, mode), status: 'entering',
+      target: gate.target, mode, label: runLabel(gate.target, mode), status: armed ? 'armed' : 'entering',
       message: mode === 'DRY' ? `Dry run (${gate.reasons.join('; ')}): nothing is sent; fills are simulated at the last price.` : null,
       position: { qty: 0, entryPrice: null, entryAt: null }, targetPrice: null, stopPrice: null, lastPrice: null, lastPriceAt: null,
       entry: null, exits: [], exitReason: null, exitPrice: null, stopRequested: false,
-      history: [{ at: now, event: `started: ${mode} to ${gate.target.toUpperCase()} (${runLabel(gate.target, mode)})` }],
+      history: [{
+        at: now,
+        event: `started: ${mode} to ${gate.target.toUpperCase()} (${runLabel(gate.target, mode)}); ${armed ? `armed: enters when ${spec.conditions.length === 1 ? 'the condition matches' : `the conditions (${spec.join}) match`}` : 'immediate entry (test)'}`,
+      }],
+      entryMode: armed ? 'condition' : 'immediate',
+      ...(armed ? { armedDay: istDayStart(now), nextCheckAt: null, seenEventBars: [], checks: [] } : null),
     }
     await this.save(run)
     const runner = new LiveRunner(run, { ...this.o.deps, log: this.log, save: this.save })
     this.active = runner
-    // The entry is placed now, so the response already shows whether it was blocked.
+    // Immediate: the entry is placed now, so the response already shows whether it was blocked. Armed: the first check is scheduled.
     const delay = await runner.step()
     this.continue(runner, delay)
     return { kind: 'started', id, run: runner.state }

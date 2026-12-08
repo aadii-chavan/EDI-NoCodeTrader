@@ -11,7 +11,12 @@
  * order as a dry run and the runner fills it at the last price, walking the
  * whole lifecycle as a rehearsal.
  */
-import { MARKET_OPEN_MIN, ceilToTick, exitLevels, floorToTick, istDayStart, istParts } from '@nct/core'
+import { MARKET_OPEN_MIN, ceilToTick, exitLevels, fastestTimeframe, floorToTick, istDayStart, istParts, isTradingDay } from '@nct/core'
+import type { StrategySpec } from '@nct/core'
+import {
+  CHECK_DELAY_MS, LATE_LIMIT_MS, LATE_RETRY_MS, MAX_CHECKS, checkLine, dataLate, entryCutoffAt, evaluateCheck, fetchConditionBars, nextBoundary,
+} from './armed'
+import type { BarsFn } from './armed'
 import type { CancelResult, OrderManager, PlaceResult } from '../orders/manager'
 import type { OrderRecord } from '../orders/store'
 import { CONFIRM_PHRASE } from '../orders/types'
@@ -23,6 +28,10 @@ export type RunnerDeps = {
   lastPrice: (symbol: string, now: number) => Promise<number | null>
   /** Tick size in rupees, or null when unknown (0.05 is then assumed). */
   tick: (symbol: string) => Promise<number | null>
+  /** Completed bars for the armed checks (the server's DhanFeed, today's minutes refreshed when needed). */
+  bars?: BarsFn
+  /** Loads the history the conditions need, once, before the first check. */
+  prepare?: (spec: StrategySpec, now: number) => Promise<void>
   now: () => number
   save: (run: LiveRun) => Promise<void>
   log: (m: string) => void
@@ -94,6 +103,7 @@ export class LiveRunner {
 
   private async stepInner(): Promise<number | null> {
     switch (this.run.status) {
+      case 'armed': return this.armed()
       case 'entering': return this.run.entry ? this.pollEntry() : this.placeEntry()
       case 'holding': return this.hold()
       case 'exiting': return this.pollExit()
@@ -106,7 +116,9 @@ export class LiveRunner {
     return this.exclusive(async () => {
       if (!this.active) return this.state
       await this.note('stop requested', { stopRequested: true })
-      if (this.run.status === 'entering') {
+      if (this.run.status === 'armed') {
+        await this.end('stopped', `Stopped while armed after ${this.run.checks?.length ?? 0} checks: no order was placed.`)
+      } else if (this.run.status === 'entering') {
         if (!this.run.entry) await this.end('stopped', 'Stopped before an entry order was placed.')
         else await this.cancelEntry('manual stop')
       } else if (this.run.status === 'holding') {
@@ -115,6 +127,64 @@ export class LiveRunner {
       // exiting: the exit already in progress stands; a second SELL would sell more than is held.
       return this.state
     })
+  }
+
+  /* ---------------- armed ---------------- */
+
+  /**
+   * Waits for the next bar close, checks the conditions on completed bars
+   * (core's explainEntry, as the paper engine), and moves to the entry on a
+   * match. Ends as no_signal at the 15:00 IST cutoff or when the day ends.
+   */
+  private async armed(): Promise<number | null> {
+    const now = this.d.now()
+    const spec = this.run.spec
+    const day = this.run.armedDay ?? istDayStart(this.run.createdAt)
+    const checks = this.run.checks ?? []
+    if (!isTradingDay(day) || istDayStart(now) !== day) {
+      return this.end('no_signal', `The trading day ended without a signal after ${checks.length} checks; nothing was bought.`)
+    }
+    const cutoff = entryCutoffAt(now)
+    if (now >= cutoff) return this.end('no_signal', `No signal by the 15:00 IST entry cutoff after ${checks.length} checks; nothing was bought.`)
+    if (!this.d.bars) return this.attention('The server has no market data for armed checks. Nothing was sent.')
+
+    let due = this.run.nextCheckAt ?? null
+    if (due === null) {
+      const first = nextBoundary(spec, now)
+      if (first === null) return this.end('no_signal', 'No bar closes before the 15:00 IST entry cutoff today, so nothing can be checked; nothing was bought.')
+      await this.d.prepare?.(spec, now)
+      due = first + CHECK_DELAY_MS
+      const tf = fastestTimeframe(spec)
+      await this.note(`armed: checking at every ${tf === '1D' ? 'completed daily bar (once, at 09:16 IST)' : `${tf} bar close`}; first check at ${clock(due)} IST`, { nextCheckAt: due })
+    }
+    if (now < due) return Math.min(due - now, cutoff - now)
+
+    const boundary = due - CHECK_DELAY_MS
+    let bars
+    try {
+      bars = await fetchConditionBars(spec, this.d.bars, now)
+    } catch (e) {
+      const next = this.nextDue(now)
+      await this.note(`check at ${clock(now)} IST failed: ${String((e as Error)?.message ?? e)}; still armed, next check at ${clock(next)} IST`, { nextCheckAt: next })
+      return Math.max(0, next - now)
+    }
+    // The bar that just closed isn't in the data yet: look again shortly (it is evaluated anyway after LATE_LIMIT_MS).
+    if (dataLate(spec, bars, boundary) && now < boundary + LATE_LIMIT_MS) return LATE_RETRY_MS
+
+    const { check, entry } = evaluateCheck(spec, bars, this.run.seenEventBars ?? [], boundary, now)
+    const next = this.nextDue(now)
+    await this.note(checkLine(check), {
+      checks: [...checks, check].slice(-MAX_CHECKS), seenEventBars: entry.eventBars, nextCheckAt: next,
+    })
+    if (check.outcome !== 'match') return Math.max(0, Math.min(next, cutoff) - now)
+    await this.note('conditions matched: placing the entry', { status: 'entering' })
+    return this.placeEntry()
+  }
+
+  /** The next check time after `now`, or the cutoff when no bar closes before it. */
+  private nextDue(now: number): number {
+    const b = nextBoundary(this.run.spec, now)
+    return b === null ? entryCutoffAt(now) : b + CHECK_DELAY_MS
   }
 
   /* ---------------- entry ---------------- */
@@ -328,6 +398,15 @@ export class LiveRunner {
 }
 
 const fmt = (p: number | null) => (p === null ? 'none' : `₹${Math.round(p * 100) / 100}`)
+
+/** HH:MM:SS IST. */
+function clock(t: number): string {
+  const total = Math.round(istParts(t).minutes * 60)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  return [h, m, s].map(x => String(x).padStart(2, '0')).join(':')
+}
 
 function describeCancel(c: CancelResult): string {
   switch (c.kind) {

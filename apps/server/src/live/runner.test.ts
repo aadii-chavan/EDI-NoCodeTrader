@@ -83,6 +83,9 @@ function harness(o: { start?: number; dryRun?: boolean; env?: 'live' | 'sandbox'
   const h = {
     clock: o.start ?? at(10, 0),
     price: (_t: number): number | null => 500,
+    /** Close of the 5-minute bar starting at t, or null when that bar isn't in the data (yet). */
+    close: (_t: number): number | null => 99,
+    barRequests: 0,
     tasks: [] as { at: number; fn: () => Promise<void> }[],
     vars: {} as Record<string, string | undefined>,
     logs: [] as string[],
@@ -98,7 +101,19 @@ function harness(o: { start?: number; dryRun?: boolean; env?: 'live' | 'sandbox'
   const store = o.store ?? new MemoryLiveRunStore()
   const service = new LiveRunService({
     store, config,
-    deps: { orders, lastPrice: async (_s, t) => h.price(t), tick: async () => 0.05, now: () => h.clock, log: m => h.logs.push(m) },
+    deps: {
+      orders, lastPrice: async (_s, t) => h.price(t), tick: async () => 0.05, now: () => h.clock, log: m => h.logs.push(m),
+      // Completed 5-minute bars of today from 09:15, as far as the data goes.
+      bars: async (_s, _tf, count, now) => {
+        h.barRequests++
+        const out = []
+        for (let t = at(9, 15); t + 5 * MINUTE_MS <= now; t += 5 * MINUTE_MS) {
+          const c = h.close(t)
+          if (c !== null) out.push({ t, o: c, h: c, l: c, c, v: 1000 })
+        }
+        return out.slice(-count)
+      },
+    },
     schedule: (fn, ms) => h.tasks.push({ at: h.clock + ms, fn }),
   })
   /** Runs scheduled steps in time order until `until` (or until nothing is scheduled). */
@@ -293,10 +308,13 @@ describe('live runner (REAL mode through OrderManager, fake broker)', () => {
     expect(await t2.state(b)).toMatchObject({ status: 'closed', exitReason: 'manual_stop' })
   })
 
-  it('accepts only immediate BUY specs', async () => {
+  it('accepts BUY specs with an exit; conditional ones start armed', async () => {
     const t = harness()
-    const cond = await t.service.start({ spec: defaultSpec('WIPRO', 500) })
-    expect(cond.kind === 'invalid' && cond.errors.join(' ')).toMatch(/only "immediate"/)
+    const noExit = await t.service.start({ spec: immediate({ exits: { takeProfitPct: null, stopLossPct: null } }) })
+    expect(noExit.kind === 'invalid' && noExit.errors.join(' ')).toMatch(/take profit or a stop loss/)
+    const cond = await t.service.start({ spec: { ...defaultSpec('WIPRO', 500), conditions: [{ ...defaultSpec('WIPRO', 500).conditions[0], timeframe: '5m' }] } })
+    expect(cond.kind === 'started' && cond.run.status).toBe('armed')
+    expect(t.broker.calls).toEqual([])
     const short = await t.service.start({ spec: immediate({ action: { side: 'SELL', symbol: 'WIPRO', sizing: { mode: 'auto' } } }) })
     expect(short.kind === 'invalid' && short.errors.join(' ')).toMatch(/no short selling/)
     expect((await t.service.start({ spec: { nope: 1 } })).kind).toBe('invalid')
@@ -442,5 +460,151 @@ describe('needs_attention blocks new runs until acknowledged', () => {
     const id = await stuck(t)
     expect((await call(`/live-runs/${id}/ack`)).status).toBe(200)
     expect((await call(`/live-runs/${id}/ack`)).status).toBe(409)
+  })
+})
+
+/* ---------------- armed: conditional entry ---------------- */
+
+const rule = (over: Record<string, unknown> = {}) => ({
+  kind: 'rule' as const, symbol: 'WIPRO', timeframe: '5m' as const,
+  left: { kind: 'indicator' as const, indicator: 'price' as const, params: {} },
+  comparator: 'is_above' as const, right: { kind: 'value' as const, value: 100 }, ...over,
+}) as StrategySpec['conditions'][number]
+const conditional = (conditions = [rule()], over: Partial<StrategySpec> = {}): StrategySpec => ({
+  ...defaultSpec('WIPRO', 500), entryMode: 'condition', conditions, join: 'AND', ...over,
+})
+
+describe('armed: enters only when the conditions match on completed bars', () => {
+  it('no match, then a match, then the entry, then the exit; every check is recorded', async () => {
+    const t = harness({ start: at(10, 2) })
+    t.h.close = tt => (tt >= at(10, 15) ? 101 : 99) // the 10:15 bar (closes 10:20) is the first above 100
+    const id = await t.start(conditional())
+    expect((await t.state(id)).status).toBe('armed')
+    await t.drive(at(10, 20, 1))
+    let s = await t.state(id)
+    expect(s.status).toBe('armed')
+    expect(s.checks!.map(c => c.outcome)).toEqual(['no_match', 'no_match', 'no_match']) // 10:05, 10:10, 10:15 closes
+    expect(t.broker.calls).toEqual([])
+
+    await t.drive(at(10, 20, 30))
+    s = await t.state(id)
+    expect(s.status).toBe('holding')
+    const buy = t.broker.sent('BUY')
+    expect(buy).toHaveLength(1)
+    expect(buy[0].at).toBe(at(10, 20, 2)) // 2 s after the bar closed
+    const last = s.checks!.at(-1)!
+    expect(last).toMatchObject({
+      at: at(10, 20, 2), boundary: at(10, 20), barTime: at(10, 15), matched: true, outcome: 'match',
+      conditions: [{ pass: true, left: { label: 'Price', value: 101 }, right: { value: 100 }, lagBars: 0 }],
+    })
+    expect(s.checks).toHaveLength(4)
+    expect(s.history.filter(h => h.event.startsWith('check at')).length).toBe(4)
+    expect(s.history.some(h => /MATCH: entering/.test(h.event))).toBe(true)
+
+    t.h.price = tt => (tt >= at(10, 30) ? 521 : 505)
+    await t.drive()
+    expect(await t.state(id)).toMatchObject({ status: 'closed', exitReason: 'target' })
+    // GET /live-runs/:id returns the checks.
+    const app = createApp({ config: { env: 'live', dryRun: false }, apiToken: 'tok-0123456789abcdef', market: null, runs: null, store: new MemoryRunStore(), live: t.service })
+    const body = await (await app.request(`/live-runs/${id}`, { headers: { 'x-api-token': 'tok-0123456789abcdef' } })).json() as LiveRun
+    expect(body.checks).toHaveLength(4)
+  })
+
+  it('an event fires once, on the bar where it happens', async () => {
+    // The cross happens on the 10:15 bar, outside the time window (from 10:30): it is not taken then,
+    // and it does not fire again later although the price stays above.
+    const t = harness({ start: at(10, 2) })
+    t.h.close = tt => (tt >= at(10, 15) ? 101 : 99)
+    const id = await t.start(conditional([rule({ comparator: 'crosses_above' })], { window: { start: '10:30', end: '14:00', days: [1, 2, 3, 4, 5] } }))
+    await t.drive(at(11, 0))
+    const s = await t.state(id)
+    expect(s.status).toBe('armed')
+    expect(s.checks!.map(c => c.outcome)).toEqual([
+      'no_match', 'no_match', 'no_match', 'outside_window', ...Array(7).fill('no_match'),
+    ])
+    expect(t.broker.calls).toEqual([])
+  })
+
+  it('AND needs every condition; OR needs one', async () => {
+    const yes = rule()
+    const no = rule({ right: { kind: 'value', value: 500 } })
+    const a = harness({ start: at(10, 2) })
+    a.h.close = () => 101
+    const andId = await a.start(conditional([yes, no], { join: 'AND' }))
+    await a.drive(at(10, 30))
+    expect((await a.state(andId)).checks!.every(c => !c.matched && c.conditions[0].pass && !c.conditions[1].pass)).toBe(true)
+    expect(a.broker.calls).toEqual([])
+
+    const o = harness({ start: at(10, 2) })
+    o.h.close = () => 101
+    const orId = await o.start(conditional([yes, no], { join: 'OR' }))
+    await o.drive(at(10, 5, 10))
+    expect((await o.state(orId)).status).toBe('holding')
+    expect(o.broker.sent('BUY')).toHaveLength(1)
+  })
+
+  it('ignores a signal on a stale bar and stays armed; enters once fresh data matches', async () => {
+    const t = harness({ start: at(10, 2) })
+    t.h.close = tt => (tt <= at(9, 50) ? 101 : null) // data stopped after the 09:50 bar
+    const id = await t.start(conditional())
+    await t.drive(at(10, 5, 30))
+    let s = await t.state(id)
+    expect(s.status).toBe('armed')
+    expect(s.checks!.at(-1)).toMatchObject({ matched: true, outcome: 'stale', barTime: at(9, 50), conditions: [{ lagBars: 2 }] })
+    // It looked again while the bar was late, then evaluated once at the late limit.
+    expect(s.checks!.at(-1)!.at).toBe(at(10, 5, 20))
+    expect(t.broker.calls).toEqual([])
+
+    t.h.close = () => 101 // data back
+    await t.drive(at(10, 10, 10))
+    s = await t.state(id)
+    expect(s.status).toBe('holding')
+  })
+
+  it('ends as no_signal at the 15:00 IST cutoff, having checked every 5-minute close', async () => {
+    const t = harness({ start: at(10, 2) })
+    const id = await t.start(conditional())
+    await t.drive()
+    const s = await t.state(id)
+    expect(s).toMatchObject({ status: 'no_signal', position: { qty: 0 } })
+    expect(s.message).toMatch(/15:00 IST entry cutoff after 59 checks/)
+    expect(s.checks).toHaveLength(59) // 10:05 ... 14:55
+    expect(t.broker.calls).toEqual([])
+    expect(s.updatedAt).toBe(at(15, 0))
+    // Only the bars the checks need: one request per check, none in between.
+    expect(t.h.barRequests).toBe(59)
+  })
+
+  it('Stop while armed ends the run with nothing sent', async () => {
+    const t = harness({ start: at(10, 2) })
+    const id = await t.start(conditional())
+    await t.drive(at(10, 12))
+    const s = await t.service.stop(id)
+    expect(s).toMatchObject({ status: 'stopped', stopRequested: true })
+    expect(s!.message).toMatch(/Stopped while armed after 2 checks: no order was placed/)
+    await t.drive()
+    expect(t.broker.calls).toEqual([])
+    expect((await t.state(id)).status).toBe('stopped')
+  })
+
+  it('a restart while armed marks the run needs_attention and sends nothing', async () => {
+    const store = new MemoryLiveRunStore()
+    const t = harness({ start: at(10, 2), store })
+    const id = await t.start(conditional())
+    await t.drive(at(10, 12))
+    const after = harness({ start: at(10, 13), store })
+    const recovered = await after.service.recover()
+    expect(recovered.map(r => [r.id, r.status])).toEqual([[id, 'needs_attention']])
+    expect(recovered[0].message).toMatch(/restarted while this run was armed/)
+    await after.drive()
+    expect(after.broker.calls).toEqual([])
+    expect(t.broker.calls).toEqual([])
+  })
+
+  it('immediate entry is still available as an explicit choice', async () => {
+    const t = harness()
+    const id = await t.start(immediate())
+    expect((await t.state(id)).entryMode).toBe('immediate')
+    expect(t.broker.sent('BUY')).toHaveLength(1)
   })
 })

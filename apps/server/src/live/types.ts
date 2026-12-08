@@ -3,6 +3,7 @@
  */
 import type { StrategySpec } from '@nct/core'
 import type { DhanEnv, ModeLabel } from '../config'
+import type { LiveCheck } from './armed'
 
 /** Timings and limits of the live runner. */
 export const LIVE = {
@@ -20,6 +21,7 @@ export const LIVE = {
 } as const
 
 export type LiveStatus =
+  | 'armed' //           waiting for the strategy's conditions to match on real bars (no order yet)
   | 'entering' //        entry order placed (or about to be), waiting for the fill
   | 'holding' //         1 share held, watching target / stop / square-off
   | 'exiting' //         exit order placed, waiting for the fill
@@ -27,10 +29,11 @@ export type LiveStatus =
   | 'entry_not_filled' // entry not filled in time (or refused by the exchange) and cancelled
   | 'entry_rejected' //  entry blocked by a guard (kill switch, hours, band, value, ...) or refused
   | 'stopped' //         stopped by request before any position
+  | 'no_signal' //       armed until the 15:00 IST entry cutoff (or the day ended) without a match; nothing bought
   | 'needs_attention' // a person must check the Dhan app: see `message`; blocks new runs until acknowledged
   | 'acknowledged' //    was needs_attention; a person checked and acknowledged it (POST /live-runs/:id/ack)
 
-export const ACTIVE: readonly LiveStatus[] = ['entering', 'holding', 'exiting']
+export const ACTIVE: readonly LiveStatus[] = ['armed', 'entering', 'holding', 'exiting']
 export const isActive = (s: LiveStatus) => ACTIVE.includes(s)
 
 export type ExitReason = 'target' | 'stop' | 'squareoff' | 'manual_stop'
@@ -74,6 +77,17 @@ export type LiveRun = {
   exitPrice: number | null
   stopRequested: boolean
   history: { at: number; event: string }[]
+  /**
+   * 'condition': armed until the strategy's conditions match, then the entry.
+   * 'immediate': the entry at once (an explicit test choice). Absent on runs
+   * saved before conditional entry existed: those were immediate.
+   */
+  entryMode?: 'condition' | 'immediate'
+  /** Armed only: the IST day it is armed for, the next check time, the event latch and the checks (newest last). */
+  armedDay?: number
+  nextCheckAt?: number | null
+  seenEventBars?: (number | null)[]
+  checks?: LiveCheck[]
 }
 
 /** SIMULATED for the sandbox, LIVE for real sends to live, LIVE DATA for a dry run on live data. */
