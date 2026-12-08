@@ -77,6 +77,8 @@ export function runPollText(s: RunPoll): string {
 
 export const ACTIVE_LIVE: readonly LiveStatus[] = ['armed', 'entering', 'holding', 'exiting']
 export const isLiveActive = (s: LiveStatus) => ACTIVE_LIVE.includes(s)
+/** Stop is offered while armed (ends with nothing sent), entering or holding; exiting is already selling. */
+export const liveStoppable = (s: LiveStatus) => s === 'armed' || s === 'entering' || s === 'holding'
 
 export type LivePoll = {
   id: string | null

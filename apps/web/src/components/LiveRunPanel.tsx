@@ -20,7 +20,7 @@ import { Eyebrow, LinkBtn, PrimaryBtn } from './ui'
 import { liveRunMode } from '../server/mode'
 import { CONFIRM_PHRASE, LIVE_LIMITS, entryChoices, exitsText, liveWarnings, planLiveStart } from '../server/liveStart'
 import type { LiveEntry } from '../server/liveStart'
-import { EXIT_TEXT, STAGE_TEXT, isLiveActive, liveBlocked, needsAttention } from '../server/poll'
+import { EXIT_TEXT, STAGE_TEXT, isLiveActive, liveBlocked, liveStoppable, needsAttention } from '../server/poll'
 import type { LiveCheck, LiveRun } from '../server/api'
 import type { LiveRunLink } from '../server/useLiveRun'
 import type { ServerLink } from '../server/useServer'
@@ -61,7 +61,7 @@ export function LiveRunCurrent({ live, emptyText, strategyName }: { live: LiveRu
       )}
       {strategyName && <div style={{ ...note, marginBottom: 10 }}>Started from <b>{strategyName}</b>.</div>}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
-        {run && inProgress && (run.status === 'entering' || run.status === 'holding') && (
+        {run && inProgress && liveStoppable(run.status) && (
           <PrimaryBtn onClick={live.stop} disabled={!!s.busy}>{s.busy === 'stop' ? 'Stopping…' : 'Stop'}</PrimaryBtn>
         )}
         {run && !inProgress && !needsAttention(s) && <LinkBtn onClick={live.clear}>Hide this run</LinkBtn>}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ApiFailure, LiveRun, RunInfo } from './api'
 import {
+  liveStoppable,
   LIVE_IDLE, MAX_POLL_FAILURES, RUN_IDLE, livePoll, livePollsAgain, needsAttention, runPoll, runPollText, runPollsAgain,
 } from './poll'
 import type { LivePoll, RunPoll } from './poll'
@@ -105,5 +106,11 @@ describe('live run polling', () => {
     expect(h).toMatchObject({ busy: null, error: 'failed 409' })
     expect(livePoll(h, { type: 'polled', result: ok(live('holding', { id: 'other' })) })).toBe(h)
     expect(livePoll(h, { type: 'polled', result: fail(404) })).toMatchObject({ id: null, run: null })
+  })
+})
+
+describe('liveStoppable', () => {
+  it('offers Stop while armed, entering or holding only', () => {
+    expect((['armed', 'entering', 'holding', 'exiting', 'closed', 'no_signal', 'needs_attention'] as const).filter(liveStoppable)).toEqual(['armed', 'entering', 'holding'])
   })
 })
