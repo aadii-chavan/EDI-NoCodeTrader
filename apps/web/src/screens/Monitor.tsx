@@ -4,6 +4,7 @@ import { HoverBtn } from '../components/Hoverable'
 import { BackLink, Eyebrow, LinkBtn, PrimaryBtn, Section, Sentence } from '../components/ui'
 import { LiveRunCurrent, LiveRunStart } from '../components/LiveRunPanel'
 import { AccountPanel } from '../components/AccountPanel'
+import { PriceStrip } from '../components/PriceStrip'
 import { displayName } from '@nct/core'
 import { monitorRows } from '../state/monitorList'
 import type { Chip } from '../state/monitorList'
@@ -20,6 +21,8 @@ export function Monitor({ app, server, live }: { app: App; server: ServerLink; l
   const rows = monitorRows(app.state.strategies, app.state.unsaved, { strategyId: live.strategyId, active })
   const owner = live.strategyId ? app.state.strategies.find(s => s.id === live.strategyId) ?? null : null
   const [openId, setOpenId] = useState<string | null>(null)
+  // The live run's stock, else the first listed strategy's.
+  const stripSymbol = live.state.run?.symbol || owner?.spec.action.symbol || app.state.strategies.find(s => rows.some(r => r.id === s.id))?.spec.action.symbol || ''
   return (
     <div style={{ maxWidth: 1180, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 22 }}>
       <BackLink onClick={app.goStrategies} style={{ marginBottom: -8 }}>All strategies</BackLink>
@@ -37,6 +40,11 @@ export function Monitor({ app, server, live }: { app: App; server: ServerLink; l
             strategyName={owner ? displayName(owner) : null}
             emptyText="No live run. Start one with Run live on a strategy below."
           />
+        )}
+        {stripSymbol && (
+          <div style={{ marginTop: 18, paddingTop: 16, borderTop: `1px solid ${C.line2}` }}>
+            <PriceStrip server={server} symbol={stripSymbol} label="Live price" />
+          </div>
         )}
       </Section>
 
