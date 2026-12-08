@@ -12,7 +12,7 @@ const W = 160
 const H = 36
 
 export function PriceStrip({ server, symbol, label }: { server: ServerLink; symbol: string; label?: string }) {
-  const v = usePriceStrip(server, symbol)
+  const { view: v, retry } = usePriceStrip(server, symbol)
   if (server.status.state !== 'online' || !symbol) return null
   const up = v?.kind === 'ok' && (v.change ?? 0) >= 0
   const tone = v?.kind === 'ok' && v.change !== null ? (up ? C.pos : C.neg) : C.soft
@@ -20,7 +20,12 @@ export function PriceStrip({ server, symbol, label }: { server: ServerLink; symb
     <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px 18px', minHeight: 44 }} aria-live="polite">
       <Eyebrow>{label ?? 'Price'} · {symbol}</Eyebrow>
       {!v && <span className="nct-skeleton" style={{ width: 220, height: 22 }} aria-label="Loading price" />}
-      {v?.kind === 'unavailable' && <span style={note}>{v.open === false ? '' : 'Price unavailable: '}{v.message}</span>}
+      {v?.kind === 'unavailable' && (
+        <span role="alert" style={{ ...note, display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {v.open === false ? '' : 'Price unavailable: '}{v.message}
+          <button type="button" className="nct-btn-quiet" onClick={retry}>Retry</button>
+        </span>
+      )}
       {v?.kind === 'ok' && (
         <>
           <span className="nct-figure" style={{ font: `700 22px/1 ${F.mono}` }}>{inr(v.price)}</span>

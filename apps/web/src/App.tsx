@@ -1,3 +1,4 @@
+import { ToastHost } from './components/ToastHost'
 import { Chrome } from './components/Chrome'
 import { ModeBadge } from './components/ModeBadge'
 import { Banner } from './components/ui'
@@ -45,6 +46,7 @@ export default function App(props: Partial<AppProps> = {}) {
 
       {/* On every screen, signed in or not. */}
       <ModeBadge status={server.status} />
+      <ToastHost />
     </div>
   )
 }

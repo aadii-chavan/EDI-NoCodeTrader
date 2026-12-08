@@ -1,3 +1,4 @@
+import { toast } from '../lib/toasts'
 import { useCallback, useEffect, useReducer, useState } from 'react'
 import { LIVE_IDLE, LIVE_POLL_MS, livePoll, livePollsAgain } from './poll'
 import type { LivePoll } from './poll'
@@ -91,7 +92,10 @@ export function useLiveRun(server: ServerLink): LiveRunLink {
   const start = useCallback((plan: Extract<LiveStartPlan, { ok: true }>, strategyId: string | null) => {
     dispatch({ type: 'request', busy: 'start' })
     void api.startLiveRun(plan.spec, plan.confirm).then(result => {
-      if (result.ok) setOwner(strategyId ? { runId: result.data.id, strategyId } : null)
+      if (result.ok) {
+        setOwner(strategyId ? { runId: result.data.id, strategyId } : null)
+        toast(result.data.status === 'armed' ? `Run started (${result.data.mode}): armed` : `Run started (${result.data.mode})`)
+      }
       dispatch({ type: 'started', result })
     })
   }, [api])
@@ -99,7 +103,10 @@ export function useLiveRun(server: ServerLink): LiveRunLink {
   const stop = useCallback(() => {
     if (!id) return
     dispatch({ type: 'request', busy: 'stop' })
-    void api.stopLiveRun(id).then(result => dispatch({ type: 'acted', result }))
+    void api.stopLiveRun(id).then(result => {
+      if (result.ok) toast('Stop sent')
+      dispatch({ type: 'acted', result })
+    })
   }, [api, id])
 
   const ack = useCallback(() => {

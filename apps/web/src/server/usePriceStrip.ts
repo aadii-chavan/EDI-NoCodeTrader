@@ -9,10 +9,11 @@ import { startVisiblePoller } from './visiblePoller'
  * the existing /quote and /bars routes; every 10 s while open, every 60 s
  * while closed, and only while the page is visible.
  */
-export function usePriceStrip(server: ServerLink, symbol: string): StripView | null {
+export function usePriceStrip(server: ServerLink, symbol: string): { view: StripView | null; retry: () => void } {
   const online = server.status.state === 'online'
   const [got, setGot] = useState<{ symbol: string; view: StripView } | null>(null)
   const open = got?.symbol === symbol && got.view.open === true
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (!online || !symbol) return
     let alive = true
@@ -27,6 +28,6 @@ export function usePriceStrip(server: ServerLink, symbol: string): StripView | n
       alive = false
       stop()
     }
-  }, [online, symbol, open, server.api])
-  return online && got?.symbol === symbol ? got.view : null
+  }, [online, symbol, open, server.api, attempt])
+  return { view: online && got?.symbol === symbol ? got.view : null, retry: () => setAttempt(a => a + 1) }
 }

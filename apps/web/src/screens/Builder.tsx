@@ -1,3 +1,4 @@
+import { toast } from '../lib/toasts'
 import { useState } from 'react'
 import { C, F, NEG, shadowSm } from '../lib/theme'
 import { HoverBtn } from '../components/Hoverable'
@@ -107,7 +108,7 @@ function ActionArea({ app, server, live }: { app: App; server: ServerLink; live:
       <Section style={{ boxShadow: undefined }}>
         <Eyebrow style={{ marginBottom: 14 }}>Save</Eyebrow>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
-          {app.isDraft && <PrimaryBtn onClick={app.saveDraft}>Save draft</PrimaryBtn>}
+          {app.isDraft && <PrimaryBtn onClick={() => { app.saveDraft(); toast('Saved') }}>Save draft</PrimaryBtn>}
           {app.isDraft && app.saveText && (
             <span
               role="status"

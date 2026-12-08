@@ -66,7 +66,12 @@ export function LiveRunCurrent({ live, emptyText, strategyName }: { live: LiveRu
         {run && !inProgress && !needsAttention(s) && <LinkBtn onClick={live.clear}>Hide this run</LinkBtn>}
       </div>
       {s.error && <div style={{ ...note, color: NEG, marginTop: 10 }}>{s.error}</div>}
-      {!run && <div style={{ ...note, marginTop: 14 }}>Loading live run {s.id}…</div>}
+      {!run && (
+        <div style={{ marginTop: 14 }} role="progressbar" aria-label={`Loading live run ${s.id}`}>
+          <span className="nct-skeleton" style={{ width: '60%', height: 16 }} />
+          <div style={{ marginTop: 8 }}><span className="nct-skeleton" style={{ width: '40%', height: 12 }} /></div>
+        </div>
+      )}
       {run && run.checks && run.checks.length > 0 && <ChecksView checks={run.checks} nextCheckAt={run.status === 'armed' ? run.nextCheckAt ?? null : null} />}
       {run && run.status === 'armed' && (!run.checks || run.checks.length === 0) && (
         <div style={{ ...note, marginTop: 14 }}>

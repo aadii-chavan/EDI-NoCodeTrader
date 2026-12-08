@@ -1,3 +1,4 @@
+import { toast } from '../lib/toasts'
 import { useCallback, useEffect, useReducer } from 'react'
 import type { StrategySpec } from '@nct/core'
 import { RUN_IDLE, RUN_POLL_MS, runPoll, runPollsAgain } from './poll'
@@ -11,7 +12,10 @@ export function useRealDataRun(server: ServerLink): { state: RunPoll; start: (sp
 
   const start = useCallback((spec: StrategySpec) => {
     dispatch({ type: 'start' })
-    void api.startRun(spec).then(result => dispatch({ type: 'started', result }))
+    void api.startRun(spec).then(result => {
+      if (result.ok) toast('Run started on real data')
+      dispatch({ type: 'started', result })
+    })
   }, [api])
 
   const id = state.phase === 'polling' ? state.id : null

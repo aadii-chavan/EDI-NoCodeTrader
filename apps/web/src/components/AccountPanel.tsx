@@ -108,7 +108,7 @@ function Block<K extends AccountKind>({ kind, slot, onRetry, empty, children }: 
     <div style={{ padding: '16px 18px', borderRadius: 16, background: C.surfaceAlt, minWidth: 0 }} aria-busy={slot.loading}>
       <Eyebrow style={{ color: C.muted }}>{ACCOUNT_TITLE[kind]}</Eyebrow>
       <div style={{ marginTop: 12, minHeight: 56 }}>
-        {slot.answer ? (empty ? <div style={note}>{ACCOUNT_EMPTY[kind]}</div> : children(slot.answer)) : slot.loading ? <div style={note}>Loading…</div> : null}
+        {slot.answer ? (empty ? <div style={note}>{ACCOUNT_EMPTY[kind]}</div> : children(slot.answer)) : slot.loading ? <Skeleton kind={kind} /> : null}
         {slot.error && (
           <div role="alert" style={{ ...note, color: C.neg, marginTop: slot.answer ? 8 : 0, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
             <span>{slot.answer ? 'Refresh failed: ' : ''}{slot.error}</span>
@@ -136,4 +136,21 @@ function Rows({ head, children }: { head: string[]; children: ReactNode }) {
 
 function Td({ children, mono, style }: { children: ReactNode; mono?: boolean; style?: CSSProperties }) {
   return <td className={mono ? 'nct-figure' : undefined} style={{ padding: '7px 8px 7px 0', borderTop: `1px solid ${C.line2}`, verticalAlign: 'top', ...style }}>{children}</td>
+}
+
+/** Placeholder of the final shape, so nothing jumps when data arrives. */
+function Skeleton({ kind }: { kind: AccountKind }) {
+  if (kind === 'funds') {
+    return (
+      <div aria-label="Loading" role="progressbar">
+        <span className="nct-skeleton" style={{ width: 170, height: 30 }} />
+        <div style={{ marginTop: 8 }}><span className="nct-skeleton" style={{ width: 240, height: 13 }} /></div>
+      </div>
+    )
+  }
+  return (
+    <div aria-label="Loading" role="progressbar" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+      {[0, 1, 2].map(i => <span key={i} className="nct-skeleton" style={{ width: `${92 - i * 14}%`, height: 14 }} />)}
+    </div>
+  )
 }
