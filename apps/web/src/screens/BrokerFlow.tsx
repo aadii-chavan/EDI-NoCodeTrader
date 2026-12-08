@@ -130,7 +130,7 @@ export function BrokerOauth({ app }: { app: App }) {
             <div style={{ marginTop: 30, display: 'flex', flexDirection: 'column', gap: 15 }}>
               <div>
                 <Label>Client ID</Label>
-                <input
+                <input aria-label="Client ID"
                   autoComplete="username"
                   value={S.oClient}
                   onChange={e => app.set({ oClient: e.target.value, authError: '' })}
@@ -140,7 +140,7 @@ export function BrokerOauth({ app }: { app: App }) {
               </div>
               <div>
                 <Label>Password</Label>
-                <input
+                <input aria-label="Password"
                   type="password"
                   autoComplete="current-password"
                   value={S.oPw}
@@ -151,7 +151,7 @@ export function BrokerOauth({ app }: { app: App }) {
               </div>
               <div>
                 <Label>TOTP / 2FA code</Label>
-                <input
+                <input aria-label="TOTP / 2FA code"
                   inputMode="numeric"
                   autoComplete="one-time-code"
                   value={S.oTotp}

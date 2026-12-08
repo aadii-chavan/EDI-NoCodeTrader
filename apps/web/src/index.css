@@ -61,3 +61,14 @@ select { background-image: none; }
 .nct-bar-btn:disabled { opacity: .45; cursor: not-allowed; }
 .nct-bar-btn-primary { background: #d8f533; border-color: #d8f533; color: #15150f; }
 .nct-bar-btn-primary:hover:not(:disabled) { background: #cbe82a; }
+
+/* Keyboard focus: a clear ring on every control (mouse clicks don't show it). */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid #15150f;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px #d8f533;
+  border-radius: 10px;
+}
+/* Inputs inside a styled box (₹ prefix, % suffix) show the ring on the box. */
+div:has(> input:focus-visible) { box-shadow: 0 0 0 3px #15150f; }
+div:has(> input:focus-visible) > input:focus-visible { outline: none; box-shadow: none; }

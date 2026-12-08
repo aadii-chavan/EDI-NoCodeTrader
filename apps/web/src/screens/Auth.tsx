@@ -76,7 +76,7 @@ export function Auth({ app }: { app: App }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div>
                 <Label>Full name</Label>
-                <input
+                <input aria-label="Full name"
                   autoComplete="name"
                   value={S.suName}
                   onChange={e => edit({ suName: e.target.value })}
@@ -86,7 +86,7 @@ export function Auth({ app }: { app: App }) {
               </div>
               <div>
                 <Label>Email</Label>
-                <input
+                <input aria-label="Email"
                   type="email"
                   autoComplete="email"
                   value={S.suEmail}
@@ -97,7 +97,7 @@ export function Auth({ app }: { app: App }) {
               </div>
               <div>
                 <Label>Password</Label>
-                <input
+                <input aria-label="Password"
                   type="password"
                   autoComplete="new-password"
                   value={S.suPw}
@@ -134,7 +134,7 @@ export function Auth({ app }: { app: App }) {
               </div>
               <div>
                 <Label>Confirm password</Label>
-                <input
+                <input aria-label="Confirm password"
                   type="password"
                   autoComplete="new-password"
                   value={S.suPw2}
@@ -176,7 +176,7 @@ export function Auth({ app }: { app: App }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div>
                 <Label>Email</Label>
-                <input
+                <input aria-label="Email"
                   type="email"
                   autoComplete="email"
                   value={S.liEmail}
@@ -213,6 +213,7 @@ export function Auth({ app }: { app: App }) {
                   </button>
                 </div>
                 <input
+                  aria-label="Password"
                   type="password"
                   autoComplete="current-password"
                   value={S.liPw}

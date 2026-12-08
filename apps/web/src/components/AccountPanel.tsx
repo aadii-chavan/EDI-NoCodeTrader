@@ -33,7 +33,7 @@ export function AccountPanel({ server }: { server: ServerLink }) {
   }
   const open = slots.positions.answer?.data.filter(p => p.open) ?? []
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 18 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: 18 }}>
       <Block kind="funds" slot={slots.funds} onRetry={refresh} empty={false}>
         {a => (
           <div>

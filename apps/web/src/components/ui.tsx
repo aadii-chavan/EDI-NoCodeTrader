@@ -108,15 +108,18 @@ export function TextField({
 }
 
 export function SelectField({
-  value, onChange, disabled, options,
+  value, onChange, disabled, options, ariaLabel,
 }: {
   value: string
   onChange: (v: string) => void
   disabled?: boolean
   options: string[]
+  /** The visible label's text (Label above is not a <label for>). */
+  ariaLabel?: string
 }) {
   return (
     <select
+      aria-label={ariaLabel}
       value={value}
       onChange={e => onChange(e.target.value)}
       disabled={disabled}

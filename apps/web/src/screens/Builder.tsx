@@ -363,7 +363,7 @@ function Conditions({ app, server }: { app: App; server: ServerLink }) {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 16 }}>
                   <div>
                     <Label>Indicator</Label>
-                    <SelectField
+                    <SelectField ariaLabel="Indicator"
                       value={c.leftValue} onChange={c.onLeft}
                       disabled={c.locked} options={c.leftOpts}
                     />
@@ -403,7 +403,7 @@ function Conditions({ app, server }: { app: App; server: ServerLink }) {
                   >
                     <div>
                       <Label>Relative move over</Label>
-                      <SelectField value={c.cmpValue} onChange={c.onCmp} disabled={c.locked} options={c.cmpOpts} />
+                      <SelectField ariaLabel="Relative move over" value={c.cmpValue} onChange={c.onCmp} disabled={c.locked} options={c.cmpOpts} />
                     </div>
                     {c.pct && <AffixInput f={c.pct} disabled={c.locked} />}
                     <TimeframeSelect c={c} />
@@ -428,7 +428,7 @@ function Conditions({ app, server }: { app: App; server: ServerLink }) {
                   >
                     <div>
                       <Label>Indicator</Label>
-                      <SelectField
+                      <SelectField ariaLabel="Indicator"
                         value={c.leftValue} onChange={c.onLeft}
                         disabled={c.locked} options={c.leftOpts}
                       />
@@ -438,7 +438,7 @@ function Conditions({ app, server }: { app: App; server: ServerLink }) {
                     </div>
                     <div>
                       <Label>Comparator</Label>
-                      <SelectField value={c.cmpValue} onChange={c.onCmp} disabled={c.locked} options={c.cmpOpts} />
+                      <SelectField ariaLabel="Comparator" value={c.cmpValue} onChange={c.onCmp} disabled={c.locked} options={c.cmpOpts} />
                       <Helper>{c.cmpHint}</Helper>
                       <FieldError msg={c.errors.comparator} />
                       {c.lookback && (
@@ -454,7 +454,7 @@ function Conditions({ app, server }: { app: App; server: ServerLink }) {
                     </div>
                     <div>
                       <Label>Compared with</Label>
-                      <SelectField
+                      <SelectField ariaLabel="Compared with"
                         value={c.rightValue} onChange={c.onRight}
                         disabled={c.locked} options={c.rightOpts}
                       />
@@ -536,6 +536,7 @@ function AffixInput({ f, disabled }: { f: CondField; disabled: boolean }) {
           {f.prefix}
         </span>
         <input
+          aria-label={f.label}
           value={f.text}
           onChange={e => f.onChange(e.target.value)}
           disabled={disabled}
@@ -586,7 +587,7 @@ function LineSelect({ line, disabled }: { line: CondView['leftLine']; disabled: 
   return (
     <div style={{ marginTop: 12 }}>
       <Label>Line</Label>
-      <SelectField value={line.value} onChange={line.onChange} disabled={disabled} options={line.options} />
+      <SelectField ariaLabel="Line" value={line.value} onChange={line.onChange} disabled={disabled} options={line.options} />
       <FieldError msg={line.error} />
     </div>
   )
@@ -596,7 +597,7 @@ function TimeframeSelect({ c }: { c: CondView }) {
   return (
     <div>
       <Label>Timeframe</Label>
-      <SelectField value={c.tfValue} onChange={c.onTf} disabled={c.locked} options={c.tfOpts} />
+      <SelectField ariaLabel="Timeframe" value={c.tfValue} onChange={c.onTf} disabled={c.locked} options={c.tfOpts} />
       <FieldError msg={c.errors.timeframe} />
     </div>
   )
@@ -625,14 +626,14 @@ function TimeWindow({ app }: { app: App }) {
         >
           <div>
             <Label>Start</Label>
-            <TimeInput
+            <TimeInput ariaLabel="Start"
               value={S.tStart} disabled={app.locked}
               onChange={v => app.touch({ tStart: v })}
             />
           </div>
           <div>
             <Label>End</Label>
-            <TimeInput value={S.tEnd} disabled={app.locked} onChange={v => app.touch({ tEnd: v })} />
+            <TimeInput ariaLabel="End" value={S.tEnd} disabled={app.locked} onChange={v => app.touch({ tEnd: v })} />
           </div>
           <div>
             <Label>Days</Label>
@@ -664,12 +665,13 @@ function TimeWindow({ app }: { app: App }) {
 }
 
 function TimeInput({
-  value, onChange, disabled,
+  value, onChange, disabled, ariaLabel,
 }: {
-  value: string; onChange: (v: string) => void; disabled?: boolean
+  value: string; onChange: (v: string) => void; disabled?: boolean; ariaLabel?: string
 }) {
   return (
     <input
+      aria-label={ariaLabel}
       type="time"
       value={value}
       disabled={disabled}
@@ -800,6 +802,7 @@ function ExitRules({ app }: { app: App }) {
                   }}
                 >
                   <input
+                    aria-label={`${e.label} percentage`}
                     value={e.value}
                     onChange={ev => e.onChange(ev.target.value)}
                     disabled={app.locked}

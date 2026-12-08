@@ -137,7 +137,7 @@ function ProfilePanel({ app }: { app: App }) {
             >
               <div>
                 <Label>Full name</Label>
-                <input
+                <input aria-label="Full name"
                   autoComplete="name"
                   value={app.profileDraft.name}
                   onChange={e => app.onProfileDraft('name', e.target.value)}
@@ -146,7 +146,7 @@ function ProfilePanel({ app }: { app: App }) {
               </div>
               <div>
                 <Label>Email</Label>
-                <input
+                <input aria-label="Email"
                   type="email"
                   autoComplete="email"
                   value={app.profileDraft.email}
@@ -241,6 +241,7 @@ function SecurityPanel({ app }: { app: App }) {
     <div>
       <Label>{label}</Label>
       <input
+        aria-label={label}
         type="password"
         autoComplete={auto}
         value={S[key]}
@@ -405,6 +406,7 @@ function DangerZone({ app }: { app: App }) {
           }}
         >
           <input
+            aria-label="Type DELETE to confirm"
             value={S.deleteText}
             onChange={e => app.set({ deleteText: e.target.value })}
             placeholder="DELETE"
