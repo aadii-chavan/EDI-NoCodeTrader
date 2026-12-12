@@ -19,6 +19,7 @@ import { useLiveRun } from './server/useLiveRun'
 import { useServerLedger } from './server/useServerLedger'
 import { DemoMenu } from './components/DemoMenu'
 import { useDemoStrategies } from './server/useDemoStrategies'
+import { useDemoStrategyStats } from './server/useDemoStrategyStats'
 
 export default function App(props: Partial<AppProps> = {}) {
   const server = useServer()
@@ -26,6 +27,7 @@ export default function App(props: Partial<AppProps> = {}) {
   const serverLedger = useServerLedger(server)
   const app = useApp(props, serverLedger)
   useDemoStrategies(server, app.state.owner, app.importDemoStrategies)
+  const demoStats = useDemoStrategyStats(server)
   useRefPrices(server)
   // The one live-run tracker (one poller), shared by the Builder and the Live Monitor.
   // A live run the server accepted opens the Live Monitor, at the top, where the run is shown.
@@ -45,7 +47,7 @@ export default function App(props: Partial<AppProps> = {}) {
         </div>
       )}
 
-      {app.isStrategies && <Strategies app={app} />}
+      {app.isStrategies && <Strategies app={app} demo={demoStats} />}
       {app.isBuilder && <Builder app={app} server={server} live={live} />}
       {app.isMonitor && <Monitor app={app} server={server} live={live} />}
       {app.isAudit && <Audit app={app} />}

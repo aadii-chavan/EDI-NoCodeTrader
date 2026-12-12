@@ -3,10 +3,19 @@ import { C, F, NEG, POS, shadowSm } from '../lib/theme'
 import { HoverBtn, HoverDiv } from '../components/Hoverable'
 import { Banner, Eyebrow, Sentence } from '../components/ui'
 import type { App } from '../state/useApp'
+import type { DemoStatsAnswer } from '../server/api'
+import { demoCard, demoSummary } from '../server/demoStats'
+import type { DemoCard } from '../server/demoStats'
 
-export function Strategies({ app }: { app: App }) {
+/**
+ * `demo` (DEMO_MODE only): figures for the sample strategies from the demo
+ * server: a backtest on the seeded simulated data and today's price on the
+ * replay clock. Cards without figures (the user's own) are unchanged.
+ */
+export function Strategies({ app, demo = null }: { app: App; demo?: DemoStatsAnswer | null }) {
   const deployed = app.strats.filter(t => !t.isDraft)
   const drafts = app.strats.filter(t => t.isDraft)
+  const cards = new Map((demo?.strategies ?? []).map(s => [s.id, demoCard(s)]))
 
   return (
     <div style={{ maxWidth: 1180, margin: '0 auto' }}>
@@ -18,13 +27,13 @@ export function Strategies({ app }: { app: App }) {
       {app.noStrats && <EmptyState app={app} />}
       {app.hasStrats && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 30 }}>
-          <Header app={app} />
-          <SummaryBar app={app} />
+          <Header app={app} demo={demo !== null} />
+          <SummaryBar stats={demo ? demoSummary(demo) : app.aggStats} />
 
           {deployed.length > 0 && (
             <Group label="Deployed" count={deployed.length}>
               {deployed.map(t => (
-                <StrategyCard key={t.id} t={t} />
+                <StrategyCard key={t.id} t={t} d={cards.get(t.id)} />
               ))}
             </Group>
           )}
@@ -32,7 +41,7 @@ export function Strategies({ app }: { app: App }) {
           {drafts.length > 0 && (
             <Group label="Drafts" count={drafts.length}>
               {drafts.map(t => (
-                <StrategyCard key={t.id} t={t} />
+                <StrategyCard key={t.id} t={t} d={cards.get(t.id)} />
               ))}
             </Group>
           )}
@@ -68,7 +77,7 @@ function Group({
 }
 
 /** Compact summary strip — secondary to the strategy cards below it. */
-function SummaryBar({ app }: { app: App }) {
+function SummaryBar({ stats }: { stats: readonly { label: string; value: string; pos: boolean }[] }) {
   return (
     <div
       style={{
@@ -77,7 +86,7 @@ function SummaryBar({ app }: { app: App }) {
         boxShadow: shadowSm, overflow: 'hidden',
       }}
     >
-      {app.aggStats.map((s, i) => (
+      {stats.map((s, i) => (
         <div
           key={s.label}
           style={{
@@ -172,7 +181,7 @@ function EmptyState({ app }: { app: App }) {
   )
 }
 
-function Header({ app }: { app: App }) {
+function Header({ app, demo }: { app: App; demo: boolean }) {
   return (
     <div
       style={{
@@ -185,7 +194,9 @@ function Header({ app }: { app: App }) {
           Your Strategies
         </h1>
         <p style={{ margin: '10px 0 0', font: `500 12px/1.5 ${F.body}`, color: C.faint }}>
-          Simulated runs and their P&L use sample prices, not real market data.
+          {demo
+            ? 'DEMO: figures are backtests and prices on seeded simulated market data, not real results.'
+            : 'Simulated runs and their P&L use sample prices, not real market data.'}
         </p>
         <div
           style={{
@@ -282,7 +293,7 @@ function StrategyTitle({ t }: { t: App['strats'][number] }) {
   )
 }
 
-function StrategyCard({ t }: { t: App['strats'][number] }) {
+function StrategyCard({ t, d }: { t: App['strats'][number]; d?: DemoCard }) {
   const chip = t.isActive
     ? { bg: '#eafbc9', border: '1px solid #bfe479', color: C.greenInk, dot: C.green, label: 'Active' }
     : t.isPaused
@@ -341,27 +352,42 @@ function StrategyCard({ t }: { t: App['strats'][number] }) {
           <div
             style={{
               font: `700 28px/1 ${F.display}`, letterSpacing: '-.035em',
-              color: t.isDraft ? C.faint : t.up ? POS : NEG,
+              color: d ? (d.up ? POS : d.down ? NEG : C.muted) : t.isDraft ? C.faint : t.up ? POS : NEG,
             }}
           >
-            {t.pnl}
+            {d ? d.pnl : t.pnl}
           </div>
           <div
             style={{
-              marginTop: 8, font: `600 10px/1 ${F.body}`, letterSpacing: '.13em',
+              marginTop: 8, font: `600 10px/1.3 ${F.body}`, letterSpacing: '.13em',
               textTransform: 'uppercase', color: C.faint,
             }}
           >
-            {t.pnlLabel}
+            {d ? d.pnlLabel : t.pnlLabel}
           </div>
+          {d && <div style={{ marginTop: 6, font: `500 11px/1.3 ${F.body}`, color: C.muted }}>{d.detail}</div>}
         </div>
-        <svg viewBox="0 0 120 40" width="120" height="40" role="img" aria-label={t.sparkLabel}>
-          <title>{t.sparkLabel}</title>
-          <polyline
-            points={t.spark} fill="none" stroke={C.ink}
-            strokeWidth="1.8" strokeLinejoin="round" opacity={t.isDraft ? '.25' : '.75'}
-          />
-        </svg>
+        {d ? (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, flex: 'none' }}>
+            <div className="nct-figure" style={{ display: 'flex', alignItems: 'center', gap: 6, font: `700 12px/1 ${F.body}`, whiteSpace: 'nowrap' }}>
+              {d.live ? <span className="nct-live-dot" aria-label="Replay market open" /> : <span aria-hidden style={{ width: 6, height: 6, borderRadius: '50%', background: C.faint }} />}
+              <span style={{ color: C.ink }}>{d.symbol} {d.quote}</span>
+              {d.change && <span style={{ color: d.changeUp ? POS : d.changeDown ? NEG : C.muted, fontWeight: 600 }}>{d.change}</span>}
+            </div>
+            <svg viewBox="0 0 120 40" width="120" height="40" role="img" aria-label={d.sparkLabel}>
+              <title>{d.sparkLabel}</title>
+              <polyline points={d.spark} fill="none" stroke={d.changeDown ? NEG : d.changeUp ? POS : C.ink} strokeWidth="1.8" strokeLinejoin="round" opacity=".85" />
+            </svg>
+          </div>
+        ) : (
+          <svg viewBox="0 0 120 40" width="120" height="40" role="img" aria-label={t.sparkLabel}>
+            <title>{t.sparkLabel}</title>
+            <polyline
+              points={t.spark} fill="none" stroke={C.ink}
+              strokeWidth="1.8" strokeLinejoin="round" opacity={t.isDraft ? '.25' : '.75'}
+            />
+          </svg>
+        )}
       </div>
     </HoverDiv>
   )

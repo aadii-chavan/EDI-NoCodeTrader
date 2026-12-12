@@ -41,6 +41,14 @@ export type ModeInfo = {
 
 /** GET /audit (DEMO_MODE): the server's hash-chained ledger of live-run decisions. */
 export type ServerLedger = { source: string; entries: LedgerEntry[]; status: ChainStatus }
+/** GET /demo/strategy-stats: per sample strategy, a backtest on the simulated data and today's price path (apps/server/src/demo/strategyStats.ts). */
+export type DemoStrategyStats = {
+  id: string
+  symbol: string
+  backtest: { sessions: number; from: number; to: number; trades: number; winRate: number; netPnl: number; maxDrawdown: number; signals: number }
+  today: { dateKey: string; open: boolean; last: number | null; prevClose: number | null; changePct: number | null; spark: number[]; at: number }
+}
+export type DemoStatsAnswer = { at: number; sessions: number; strategies: DemoStrategyStats[] }
 export type DemoRunRow = { id: string; status: LiveStatus; symbol: string; createdAt: number; updatedAt: number }
 
 export type Quote = { symbol: string; price: number | null; marketOpen: boolean; at?: number }
@@ -239,6 +247,7 @@ export function createApi(o: ApiOptions = {}) {
     audit: () => call<ServerLedger>('GET', '/audit'),
     demoLiveRuns: () => call<{ runs: DemoRunRow[] }>('GET', '/demo/live-runs'),
     demoStrategies: () => call<{ strategies: Strategy[] }>('GET', '/demo/strategies'),
+    demoStrategyStats: () => call<DemoStatsAnswer>('GET', '/demo/strategy-stats'),
     demoClock: (o: { speed?: number; paused?: boolean }) => call<DemoInfo>('POST', '/demo/clock', o),
     demoKill: (on: boolean) => call<{ killSwitch: boolean }>('POST', '/demo/kill', { on }),
   }
