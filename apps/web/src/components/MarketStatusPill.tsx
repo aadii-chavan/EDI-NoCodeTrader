@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { C, F } from '../lib/theme'
-import { istParts } from '@nct/core'
 import { marketStatus, statusRefreshMs } from '../lib/marketStatus'
 
 /** "Market open · closes in 2h 05m" / "Market closed · opens in 17h 45m", from the holiday list and the session. */
@@ -24,17 +23,7 @@ export function MarketStatusPill({ clock = Date.now, demo = false }: { clock?: (
     >
       {s.open ? <span className="nct-live-dot" aria-hidden /> : <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: C.faint }} />}
       <span className="nct-figure" style={{ font: `700 11px/1 ${F.body}`, letterSpacing: '.06em', whiteSpace: 'nowrap' }}>{s.text}</span>
-      {demo && (
-        <span className="nct-figure" title="The demo's replay clock (market time)" style={{ font: `600 11px/1 ${F.body}`, color: C.muted, whiteSpace: 'nowrap' }}>
-          · replay {istClock(now)} IST
-        </span>
-      )}
     </div>
   )
 }
 
-/** HH:MM IST. */
-function istClock(t: number): string {
-  const m = Math.floor(istParts(t).minutes)
-  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
-}

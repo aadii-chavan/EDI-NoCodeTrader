@@ -86,12 +86,10 @@ describe('DEMO_CLEAN_UI on: recording mode', () => {
   })
 })
 
-describe('always drawn, clean or not', () => {
+describe('demo mode, clean or not', () => {
   for (const flag of [undefined, false, true]) {
-    it(`cleanUi ${String(flag)}: the header pill says SIMULATED BROKER · DEMO and the run card is tagged SIMULATED`, () => {
-      const pill = renderToStaticMarkup(<BrokerPill status={statusOf(flag)} />)
-      expect(pill).toContain('Simulated broker · DEMO')
-      expect(pill).toContain('No real broker is connected')
+    it(`cleanUi ${String(flag)}: no header broker pill in demo mode; the run card is tagged SIMULATED`, () => {
+      expect(renderToStaticMarkup(<BrokerPill status={statusOf(flag)} />)).toBe('')
       const head = renderToStaticMarkup(<LiveHeroHead run={run} />)
       expect(head).toContain('SIMULATED')
       expect(head).toContain('DEMO: orders → the simulated broker')

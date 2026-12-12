@@ -35,6 +35,8 @@ const PILL_TONE = {
 
 /** The top-bar pill: the broker link as GET /mode reports it ("Dhan · DRY", "Server offline", ...). */
 export function BrokerPill({ status }: { status: ServerStatus }) {
+  // DEMO_MODE: no broker pill in the header (the run card and account heading still say simulated).
+  if (status.state === 'online' && status.mode.demo?.on) return null
   const p = brokerPill(status)
   const t = PILL_TONE[p.tone]
   return (
