@@ -17,7 +17,7 @@ import { useServer } from './server/useServer'
 import { useRefPrices } from './server/useRefPrices'
 import { useLiveRun } from './server/useLiveRun'
 import { useServerLedger } from './server/useServerLedger'
-import { DemoBanner } from './components/DemoBanner'
+import { DemoMenu } from './components/DemoMenu'
 import { useDemoStrategies } from './server/useDemoStrategies'
 
 export default function App(props: Partial<AppProps> = {}) {
@@ -38,8 +38,6 @@ export default function App(props: Partial<AppProps> = {}) {
 
   return (
     <div style={{ minHeight: '100vh', background: C.bg, padding: '22px 26px 90px' }}>
-      {/* On every screen in DEMO_MODE: what this is, honestly, plus the replay controls. */}
-      {server.demo && <DemoBanner server={server} />}
       {app.showChrome && <Chrome app={app} server={server} />}
       {app.showChrome && app.storageError && (
         <div style={{ maxWidth: 1180, margin: '0 auto 18px' }}>
@@ -59,7 +57,8 @@ export default function App(props: Partial<AppProps> = {}) {
       {app.isBrokerDone && <BrokerDone app={app} />}
 
       {/* On every screen, signed in or not. */}
-      <ModeBadge status={server.status} />
+      {/* DEMO_MODE: the badge is a button that opens the replay controls (or D); otherwise the plain badge. */}
+      {server.demo ? <DemoMenu server={server} /> : <ModeBadge status={server.status} />}
       <ToastHost />
     </div>
   )

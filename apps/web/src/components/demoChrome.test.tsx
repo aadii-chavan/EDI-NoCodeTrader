@@ -1,6 +1,7 @@
 /**
- * DEMO_CLEAN_UI (recording mode) hides the demo banner and the floating badge,
- * and nothing else: the header pill, the run card's SIMULATED tag and the
+ * There is no demo banner. In DEMO_MODE the floating badge is a button that
+ * opens the replay controls; DEMO_CLEAN_UI (recording mode) hides the badge
+ * too, and nothing else: the header pill, the run card's SIMULATED tag and the
  * account heading still say "simulated". Rendered to HTML (react-dom/server).
  */
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -9,7 +10,7 @@ import type { Api, LiveRun, ModeInfo } from '../server/api'
 import { demoChrome, isDemoPanelKey } from '../server/mode'
 import type { ServerStatus } from '../server/mode'
 import type { ServerLink } from '../server/useServer'
-import { DemoBanner } from './DemoBanner'
+import { DemoMenu } from './DemoMenu'
 import { LiveHeroHead } from './LiveHero'
 import { ModeBadge } from './ModeBadge'
 import { BrokerPill } from './ServerStatus'
@@ -36,35 +37,41 @@ const run: LiveRun = {
 }
 const SENTENCE = 'Offline demo: seeded market data (seed nct-demo-1) and a simulated broker. No broker is connected; no real order can be sent.'
 
-describe('DEMO_CLEAN_UI off (default): nothing changes', () => {
+describe('DEMO_MODE (clean UI off): no banner; the badge is the button for the controls', () => {
   for (const flag of [undefined, false]) {
-    it(`cleanUi ${String(flag)}: the banner (sentence, speed buttons, kill switch) and the floating badge render`, () => {
+    it(`cleanUi ${String(flag)}: the badge is a button; no banner sentence anywhere; the controls open from it`, () => {
       const s = statusOf(flag)
-      const banner = renderToStaticMarkup(<DemoBanner server={linkOf(s)} />)
-      expect(banner).toContain('DEMO / SIMULATED')
-      expect(banner).toContain(SENTENCE)
-      expect(banner).toContain('120x')
-      expect(banner).toContain('Kill switch')
-      const badge = renderToStaticMarkup(<ModeBadge status={s} />)
-      expect(badge).toContain('DEMO · SIMULATED')
-      expect(badge.replace(/<!-- -->/g, '')).toContain('orders → SIMULATED BROKER')
+      const closed = renderToStaticMarkup(<DemoMenu server={linkOf(s)} />).replace(/<!-- -->/g, '')
+      expect(closed).toMatch(/^<button/)
+      expect(closed).toContain('aria-expanded="false"')
+      expect(closed).toContain('DEMO · SIMULATED')
+      expect(closed).toContain('orders → SIMULATED BROKER')
+      expect(closed).not.toContain(SENTENCE)
+      expect(closed).not.toContain('120x')
+      const open = renderToStaticMarkup(<DemoMenu server={linkOf(s)} initiallyOpen />)
+      expect(open).toContain('aria-expanded="true"')
+      expect(open).toContain('Demo controls')
+      for (const x of ['1x', '30x', '60x', '120x', '300x', 'Kill switch', '2026-12-01']) expect(open).toContain(x)
+      expect(open).not.toContain(SENTENCE)
+      expect(demoChrome(s)).toEqual({ floatingBadge: true, controls: 'badge' })
     })
   }
 })
 
 describe('DEMO_CLEAN_UI on: recording mode', () => {
   const s = statusOf(true)
-  it('hides the whole banner and the floating badge', () => {
-    expect(renderToStaticMarkup(<DemoBanner server={linkOf(s)} />)).toBe('')
+  it('hides the floating badge too', () => {
+    expect(renderToStaticMarkup(<DemoMenu server={linkOf(s)} />)).toBe('')
     expect(renderToStaticMarkup(<ModeBadge status={s} />)).toBe('')
-    expect(demoChrome(s)).toEqual({ banner: false, floatingBadge: false, hotkeyPanel: true })
+    expect(demoChrome(s)).toEqual({ floatingBadge: false, controls: 'corner' })
   })
 
-  it('keeps the speed and kill-switch controls in the D panel (closed by default), without the long sentence', () => {
-    const open = renderToStaticMarkup(<DemoBanner server={linkOf(s)} panelOpen />)
+  it('keeps the speed and kill-switch controls behind D (closed by default), without the long sentence', () => {
+    const open = renderToStaticMarkup(<DemoMenu server={linkOf(s)} initiallyOpen />)
     expect(open).toContain('Demo controls')
     expect(open).toContain('120x')
     expect(open).toContain('Kill switch')
+    expect(open).not.toContain('<button type="button" aria-expanded')
     expect(open).not.toContain(SENTENCE)
   })
 
@@ -95,8 +102,10 @@ describe('always drawn, clean or not', () => {
 describe('not a demo server: no demo chrome', () => {
   it('a real server or none: no banner, the usual floating badge', () => {
     const off: ServerStatus = { state: 'offline', checkedAt: 0, message: 'x' } as ServerStatus
-    expect(demoChrome(off)).toEqual({ banner: false, floatingBadge: true, hotkeyPanel: false })
-    expect(renderToStaticMarkup(<DemoBanner server={linkOf(off)} />)).toBe('')
-    expect(renderToStaticMarkup(<ModeBadge status={off} />)).toContain('SIMULATED')
+    expect(demoChrome(off)).toEqual({ floatingBadge: true, controls: null })
+    expect(renderToStaticMarkup(<DemoMenu server={linkOf(off)} />)).toBe('')
+    const badge = renderToStaticMarkup(<ModeBadge status={off} />)
+    expect(badge).toContain('SIMULATED')
+    expect(badge).toMatch(/^<div role="status"/)
   })
 })

@@ -21,20 +21,22 @@ export const DEMO_BADGE = 'DEMO · SIMULATED'
 export const demoOf = (s: ServerStatus): DemoInfo | null => (s.state === 'online' && s.mode.demo?.on ? s.mode.demo : null)
 
 /**
- * Which demo chrome to draw. Not a DEMO_MODE server: no banner, the usual
- * badge. DEMO_MODE: the banner and the badge. DEMO_CLEAN_UI (recording): no
- * banner, no floating badge, the D-key panel instead. The header pill, the
- * run card's SIMULATED tag and the account heading are drawn in every case.
+ * Which demo chrome to draw. Not a DEMO_MODE server: the usual floating badge,
+ * no demo controls. DEMO_MODE: the badge is a button that opens the controls
+ * above it (D works too). DEMO_CLEAN_UI (recording): no floating badge; D
+ * opens the controls at the top right. There is no banner in any mode. The
+ * header pill, the run card's SIMULATED tag and the account heading are
+ * drawn in every case.
  */
-export type DemoChrome = { banner: boolean; floatingBadge: boolean; hotkeyPanel: boolean }
+export type DemoChrome = { floatingBadge: boolean; controls: 'badge' | 'corner' | null }
 export function demoChrome(s: ServerStatus): DemoChrome {
   const d = demoOf(s)
-  if (!d) return { banner: false, floatingBadge: true, hotkeyPanel: false }
-  if (d.cleanUi === true) return { banner: false, floatingBadge: false, hotkeyPanel: true }
-  return { banner: true, floatingBadge: true, hotkeyPanel: false }
+  if (!d) return { floatingBadge: true, controls: null }
+  if (d.cleanUi === true) return { floatingBadge: false, controls: 'corner' }
+  return { floatingBadge: true, controls: 'badge' }
 }
 
-/** D (no modifier, not while typing in a field) toggles the clean-mode demo panel. */
+/** D (no modifier, not while typing in a field) toggles the demo controls. */
 export function isDemoPanelKey(e: { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; target?: EventTarget | null }): boolean {
   if (e.key !== 'd' && e.key !== 'D') return false
   if (e.ctrlKey || e.metaKey || e.altKey) return false
