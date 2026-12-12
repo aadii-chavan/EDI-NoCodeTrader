@@ -9,7 +9,7 @@
  *   DEMO_SEED   the market data seed (default nct-demo-1)
  *   DEMO_DATE   the first replayed trading day, YYYY-MM-DD (default 2026-12-01)
  *   DEMO_SPEED  replay speed, market ms per wall ms (default 60)
- *   DEMO_DIR    where demo state lives (default apps/server/.cache-demo)
+ *   DEMO_DIR    where demo state lives (default apps/server/.cache/demo)
  *
  * State under DEMO_DIR: live-runs/, orders/, runs/, broker.json,
  * ledger.json, clock.json, strategies.json and the kill-switch file KILL.
@@ -40,6 +40,8 @@ import { DEFAULT_SEED, DEMO_TICK, SimulatedMarketData } from './marketData'
 import { DEMO_STRATEGIES } from './strategies'
 
 export const DEFAULT_DEMO_DATE = '2026-12-01'
+/** What reset wipes under DEMO_DIR (the api-token file is kept). */
+export const DEMO_STATE = ['live-runs', 'orders', 'runs', 'broker.json', 'ledger.json', 'clock.json', 'strategies.json', 'KILL'] as const
 export const DEFAULT_DEMO_SPEED = 60
 
 export type DemoSettings = { seed: string; date: string; speed: number; dir: string }
@@ -66,6 +68,7 @@ type World = {
   account: AccountService
   runs: RunService
   runStore: JsonFileRunStore
+  liveStore: LedgeredLiveRunStore
 }
 
 export type DemoRuntimeOptions = {
@@ -129,10 +132,11 @@ export class DemoRuntime {
     })
     // Callbacks from a world that has since been reset are dropped.
     const schedule: Schedule = (fn, ms) => clock.schedule(() => (gen === this.gen ? fn() : undefined), ms)
+    const liveStore = new LedgeredLiveRunStore(new JsonFileLiveRunStore(s.dir), ledger)
     const live = createLiveRunService({
       config, market, orders, log: this.o.log, redact, now, schedule,
       dhan: { resolve: async symbols => symbols.map(() => ({ tick: DEMO_TICK })) },
-      store: new LedgeredLiveRunStore(new JsonFileLiveRunStore(s.dir), ledger),
+      store: liveStore,
     })
     const account = new AccountService({
       read: p => broker.accountRead(p), redact, cacheMs: 1_000,
@@ -149,7 +153,7 @@ export class DemoRuntime {
         return { run, report: buildReport(run), window, lastClose: bar ? { symbol: spec.action.symbol, price: bar.c, at: bar.t } : null }
       },
     })
-    return { gen, clock, market, broker, ledger, orders, live, account, runs, runStore }
+    return { gen, clock, market, broker, ledger, orders, live, account, runs, runStore, liveStore }
   }
 
   /** The product's restart rule: runs left in progress become needs_attention; nothing is sent. */
@@ -198,6 +202,13 @@ export class DemoRuntime {
     this.saveClock()
   }
 
+  /** Every live run, newest first (the web app follows the newest; the showcase clears the way). */
+  async liveRuns(): Promise<{ id: string; status: string; symbol: string; createdAt: number; updatedAt: number }[]> {
+    return (await this.w.liveStore.list())
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map(r => ({ id: r.id, status: r.status, symbol: r.symbol, createdAt: r.createdAt, updatedAt: r.updatedAt }))
+  }
+
   /* ── demo controls ── */
 
   killSwitchOn(): boolean {
@@ -233,7 +244,7 @@ export class DemoRuntime {
    */
   async reset(): Promise<void> {
     const dir = this.settings.dir
-    for (const n of ['live-runs', 'orders', 'runs', 'broker.json', 'ledger.json', 'clock.json', 'strategies.json', 'KILL']) {
+    for (const n of DEMO_STATE) {
       rmSync(path.join(dir, n), { recursive: true, force: true })
     }
     this.w = this.build()

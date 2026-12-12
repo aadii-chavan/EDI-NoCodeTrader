@@ -4,6 +4,7 @@
  *
  *   GET  /audit               the server ledger: {entries, status} (chain re-verified)
  *   GET  /demo/state          clock, seed, date, kill switch, symbols
+ *   GET  /demo/live-runs      every live run (id, status), newest first
  *   POST /demo/clock          {speed?, paused?}
  *   POST /demo/kill           {on: boolean}   the kill-switch file under DEMO_DIR
  *   GET  /demo/strategies     the sample strategies the showcase created ([] before)
@@ -32,6 +33,8 @@ export function mountDemoRoutes(app: Hono, rt: DemoRuntime): void {
   app.get('/audit', async c => c.json({ source: 'server ledger (DEMO_MODE: runs against the simulated broker)', ...(await rt.ledger.view()) }))
 
   app.get('/demo/state', c => c.json(rt.info()))
+
+  app.get('/demo/live-runs', async c => c.json({ runs: await rt.liveRuns() }))
 
   app.post('/demo/clock', async c => {
     const b = await body(c)

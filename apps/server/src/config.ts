@@ -59,8 +59,8 @@ export function demoModeOn(env: Env = process.env): boolean {
   return raw !== undefined && raw !== '' && raw !== 'false'
 }
 
-/** The demo's own folder for state (live runs, orders, ledger, kill file), never the real cache. */
-const DEFAULT_DEMO_DIR = path.resolve(import.meta.dirname, '..', '.cache-demo')
+/** The demo's own folder for state (live runs, orders, ledger, kill file): its own subfolder of the gitignored .cache. */
+const DEFAULT_DEMO_DIR = path.resolve(import.meta.dirname, '..', '.cache', 'demo')
 
 /**
  * The demo config: SIMULATED, sending to the in-process simulated broker

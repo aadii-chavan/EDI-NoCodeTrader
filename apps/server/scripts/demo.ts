@@ -1,5 +1,9 @@
 /**
- * npm run demo [-- --deploy]  (from the repo root)
+ * npm run demo:droplet [-- --deploy]  (from the repo root)
+ *
+ * LEGACY: the remote demo over ssh to the droplet, kept so the repo shows how
+ * it worked. The droplet and the Dhan account no longer exist. The offline
+ * demo is npm run demo (= npm run demo:local), which never uses ssh.
  *
  * Laptop-side: starts everything for the demo and tears it down on Ctrl+C.
  * Reads only NCT_DROPLET from the root .env. Never prints the droplet's
@@ -135,7 +139,7 @@ async function cleanup(force: boolean): Promise<void> {
   kill(vite)
   say('Closing the ssh tunnel…')
   kill(tunnel)
-  if (serverStarted && force) say('WARNING: the droplet server was left running because a live run is in progress. Stop the run first, then run npm run demo again and stop it.')
+  if (serverStarted && force) say('WARNING: the droplet server was left running because a live run is in progress. Stop the run first, then run npm run demo:droplet again and stop it.')
   else if (!serverStarted) say('Droplet server stopped.')
   say('Done.')
   process.exit(0)
@@ -190,7 +194,7 @@ async function main() {
   const started = await run('ssh', sshArgs(droplet, remoteScript('demo-start.sh')), { input: `${token}\n` })
   if (started === REMOTE_EXIT.needsAttention) fail('Not started: a live run needs attention (see above). Check the Dhan app and acknowledge it first.')
   if (started === REMOTE_EXIT.liveRunActive) fail('Not restarted: the droplet server is running a live run (see above). This demo cannot reach it with a new token; stop the run another way or let it square off.')
-  if (started === REMOTE_EXIT.notDeployed) fail('The droplet has no deployed server. Run: npm run demo -- --deploy')
+  if (started === REMOTE_EXIT.notDeployed) fail('The droplet has no deployed server. Run: npm run demo:droplet -- --deploy')
   if (started === REMOTE_EXIT.noEnvFile) fail('/etc/nct/env is missing on the droplet. Create it there (see the one-time setup).')
   if (started !== 0) fail(`Starting the server failed (exit ${started}).`)
   serverStarted = true

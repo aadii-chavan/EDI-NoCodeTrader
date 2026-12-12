@@ -128,9 +128,16 @@ describe('droplet scripts', () => {
     expect(read('demo-start.sh')).toMatch(/> "\$LOG"/)
   })
 
-  it('the demo command reads .env itself (only NCT_DROPLET) instead of loading it', () => {
+  it('npm run demo is the offline local demo (no ssh); the droplet flow is the legacy demo:droplet; none loads the root .env', () => {
     const pkg = JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', '..', '..', 'package.json'), 'utf8')) as { scripts: Record<string, string> }
-    expect(pkg.scripts.demo).toBe('node --import tsx apps/server/scripts/demo.ts')
-    expect(pkg.scripts.demo).not.toMatch(/env-file/)
+    expect(pkg.scripts.demo).toBe('node --import tsx apps/server/scripts/demo-local.ts')
+    expect(pkg.scripts['demo:local']).toBe(pkg.scripts.demo)
+    expect(pkg.scripts['demo:droplet']).toBe('node --import tsx apps/server/scripts/demo.ts')
+    for (const k of ['demo', 'demo:local', 'demo:showcase', 'demo:kill', 'demo:droplet']) expect(pkg.scripts[k]).not.toMatch(/env-file/)
+    // The local demo scripts never reach for ssh, rsync or a tunnel.
+    for (const f of ['demo-local.ts', 'demo-showcase.ts', 'demo-kill.ts', 'demoKit.ts']) {
+      const src = readFileSync(path.join(import.meta.dirname, '..', '..', 'scripts', f), 'utf8')
+      expect(src, f).not.toMatch(/['"](ssh|rsync)['"]|tunnelArgs|sshArgs|NCT_DROPLET/)
+    }
   })
 })

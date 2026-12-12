@@ -52,12 +52,12 @@ export function parseDemoArgs(argv: readonly string[]): { ok: true; args: DemoAr
     if (a === '--deploy') args.deploy = true
     else if (a === '--help' || a === '-h') args.help = true
     else if (a === '--') continue
-    else return { ok: false, message: `Unknown argument "${a}". Usage: npm run demo [-- --deploy]` }
+    else return { ok: false, message: `Unknown argument "${a}". Usage: npm run demo:droplet [-- --deploy]` }
   }
   return { ok: true, args }
 }
 
-export const USAGE = `Usage: npm run demo [-- --deploy]
+export const USAGE = `Usage: npm run demo:droplet [-- --deploy]   (legacy: the droplet is gone; the offline demo is npm run demo)
 
 Starts the demo: checks ssh to NCT_DROPLET (root .env), optionally deploys the
 repo, starts the API server on the droplet with a fresh token, tunnels
