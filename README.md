@@ -50,6 +50,7 @@ Dhan integration (`apps/server/src/dhan`) is still in the repo, behind the switc
 npm run demo                     # same as demo:local
 npm run demo:local               # API (127.0.0.1:8787) + web (http://127.0.0.1:5173/), DEMO_MODE=true
 npm run demo:local -- --reset    # wipe demo state first, replay from the seed's first day
+npm run demo:local:clean         # the same, with DEMO_CLEAN_UI=true (recording mode, see below)
 npm run demo:showcase            # scripted scenarios against the running demo (or starts its own)
 npm run demo:showcase -- --reset # the same, from a clean state: same seed, same outcomes
 npm run demo:kill -- on|off|status   # the demo's kill switch (a file, like /etc/nct/KILL)
@@ -77,9 +78,22 @@ Settings (in `.env.demo` at the repo root, or the environment; all optional):
 | `DEMO_DATE` | `2026-12-01` | First replayed trading day (must be a trading day) |
 | `DEMO_SPEED` | `60` | Replay speed: 1, 30, 60, 120 … (also `--speed N`, or the buttons in the demo banner) |
 | `DEMO_DIR` | `apps/server/.cache/demo` | Demo state: orders, runs, simulated account, ledger, clock, `KILL` |
+| `DEMO_CLEAN_UI` | `false` | Recording mode for the web app (UI only); `true`, `1`, `yes` or `on` turns it on. Also `--clean` |
 | `PORT` | `8787` | API port |
 
-Flags: `--reset`, `--seed S`, `--date YYYY-MM-DD`, `--speed N`, `--no-web` (API only).
+Flags: `--reset`, `--seed S`, `--date YYYY-MM-DD`, `--speed N`, `--no-web` (API only), `--clean`.
+
+**Clean recording mode** (`npm run demo:local:clean`, or `DEMO_CLEAN_UI=true`).
+The web app hides the DEMO / SIMULATED banner and the floating mode badge at
+the bottom left. Press **D** to open the replay-speed and kill-switch
+controls in a small panel at the top right; press D again or Esc to close it.
+Three small labels stay visible: the "Simulated broker · DEMO" pill in the
+header, the SIMULATED tag on the live-run card, and the "Simulated broker
+account (DEMO)" heading. The flag changes the UI only. The server enforces
+DEMO_MODE exactly as before: no LIVE or LIVE DATA, and no broker network
+call. When you record or present in clean mode, say out loud that this is
+simulated mode, with simulated market data and a simulated broker, and no
+real orders.
 The replay clock runs 09:10–15:35 IST per trading day and skips nights,
 weekends and holidays. The 15:00 entry cutoff and 15:10 square-off work on it.
 The simulated broker takes LIMIT orders only. Statuses go PENDING → OPEN →
