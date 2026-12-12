@@ -89,8 +89,8 @@ starts with ₹50,000 and a few past orders, all marked `DEMO-SEED`. They are
 generated, not real trades.
 
 Limits: SBIN and ITC have simulated data, but core's instrument list does not
-include them, so strategies and the order guards refuse them. The demo
-traders are WIPRO, TCS, INFY, RELIANCE, HDFC BANK and ICICI BANK. `npm
+include them, so strategies and the order guards refuse them. The stocks
+you can trade in the demo are WIPRO, TCS, INFY, RELIANCE, HDFC BANK and ICICI BANK. `npm
 run demo:droplet` is the old, legacy SSH and droplet script. It is not part
 of the demo.
 
