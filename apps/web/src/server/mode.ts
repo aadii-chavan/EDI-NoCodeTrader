@@ -21,6 +21,29 @@ export const DEMO_BADGE = 'DEMO · SIMULATED'
 export const demoOf = (s: ServerStatus): DemoInfo | null => (s.state === 'online' && s.mode.demo?.on ? s.mode.demo : null)
 
 /**
+ * Which demo chrome to draw. Not a DEMO_MODE server: no banner, the usual
+ * badge. DEMO_MODE: the banner and the badge. DEMO_CLEAN_UI (recording): no
+ * banner, no floating badge, the D-key panel instead. The header pill, the
+ * run card's SIMULATED tag and the account heading are drawn in every case.
+ */
+export type DemoChrome = { banner: boolean; floatingBadge: boolean; hotkeyPanel: boolean }
+export function demoChrome(s: ServerStatus): DemoChrome {
+  const d = demoOf(s)
+  if (!d) return { banner: false, floatingBadge: true, hotkeyPanel: false }
+  if (d.cleanUi === true) return { banner: false, floatingBadge: false, hotkeyPanel: true }
+  return { banner: true, floatingBadge: true, hotkeyPanel: false }
+}
+
+/** D (no modifier, not while typing in a field) toggles the clean-mode demo panel. */
+export function isDemoPanelKey(e: { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; target?: EventTarget | null }): boolean {
+  if (e.key !== 'd' && e.key !== 'D') return false
+  if (e.ctrlKey || e.metaKey || e.altKey) return false
+  const t = e.target as { tagName?: string; isContentEditable?: boolean } | null | undefined
+  const tag = t?.tagName?.toUpperCase()
+  return !(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t?.isContentEditable === true)
+}
+
+/**
  * The server's clock: in DEMO_MODE the replayed market time (extrapolated
  * from the last GET /mode at the replay speed), else the wall clock.
  */

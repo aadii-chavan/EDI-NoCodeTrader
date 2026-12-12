@@ -18,6 +18,8 @@ export type OrderTarget = 'sandbox' | 'live' | 'demo'
 /** DEMO_MODE (apps/server/src/demo): the offline demo's replay clock and settings. */
 export type DemoInfo = {
   on: true
+  /** DEMO_CLEAN_UI: recording mode. Hides the demo banner and floating badge; UI only. */
+  cleanUi?: boolean
   seed: string
   date: string
   clock: { now: number; speed: number; paused: boolean; dateKey: string; startDay: number; mode: string }

@@ -1,5 +1,5 @@
 import { C, F, shadowSm } from '../lib/theme'
-import { modeBadge } from '../server/mode'
+import { demoChrome, modeBadge } from '../server/mode'
 import { TONE_STYLE } from '../lib/chips'
 import type { ServerStatus } from '../server/mode'
 
@@ -11,8 +11,10 @@ const TONE = {
   offline: { dot: C.decor, bg: C.surface, ink: C.muted },
 } as const
 
-/** Always on screen: the server's mode and order target, or SIMULATED (server offline). */
+/** On screen everywhere (except DEMO_CLEAN_UI): the server's mode and order target, or SIMULATED (server offline). */
 export function ModeBadge({ status }: { status: ServerStatus }) {
+  // DEMO_CLEAN_UI (recording mode) hides this floating badge; the header pill still says SIMULATED BROKER · DEMO.
+  if (!demoChrome(status).floatingBadge) return null
   const b = modeBadge(status)
   const t = TONE[b.tone]
   return (
