@@ -67,6 +67,15 @@ describe('strategy card figures (GET /demo/strategy-stats)', () => {
     rt.stop()
   })
 
+  it('before the open it shows the previous session, with that session\'s change (not 0%)', async () => {
+    const rt = await make()
+    const t = rt.strategyStats().strategies[3].today // 09:14 on the first day
+    expect(t.open).toBe(false)
+    expect(t.spark.length).toBe(60)
+    expect(t.changePct).not.toBe(0)
+    rt.stop()
+  })
+
   it('downsample keeps the first and last points', () => {
     const xs = Array.from({ length: 375 }, (_, i) => i)
     const d = downsample(xs, 60)

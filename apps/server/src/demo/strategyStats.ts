@@ -57,13 +57,15 @@ export class StrategyStatsService {
     const sessionStart = istTime(istDayStart(now), MARKET_OPEN_MIN)
     const bars = this.market.getBars(symbol, '1m', 375, now)
     const since = now >= sessionStart ? sessionStart : 0
-    let closes = bars.filter(b => b.t >= since).map(b => b.c)
-    if (!closes.length && bars.length) {
+    let shown = bars.filter(b => b.t >= since)
+    if (!shown.length && bars.length) {
       const lastDay = istParts(bars[bars.length - 1].t).dateKey
-      closes = bars.filter(b => istParts(b.t).dateKey === lastDay).map(b => b.c)
+      shown = bars.filter(b => istParts(b.t).dateKey === lastDay)
     }
+    const closes = shown.map(b => b.c)
     const last = this.market.getQuote(symbol, now) ?? closes.at(-1) ?? null
-    const prevClose = this.market.previousClose(symbol, now)
+    // The change is against the close before the session shown (before the open, that is the previous session).
+    const prevClose = this.market.previousClose(symbol, shown[0]?.t ?? now)
     const changePct = last !== null && prevClose ? Math.round(((last - prevClose) / prevClose) * 10_000) / 100 : null
     return { dateKey: istParts(now).dateKey, open, last, prevClose, changePct, spark: downsample(closes), at: now }
   }

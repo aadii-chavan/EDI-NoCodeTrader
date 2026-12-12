@@ -43,8 +43,20 @@ runner, kill switch and audit ledger, against a **simulated broker** and
 **seeded simulated market data** on a replay clock. With `DEMO_MODE=true` the
 server builds no Dhan client, reads no `DHAN_*` variable and makes no broker
 network call. LIVE and LIVE DATA can't be reached: the mode is always
-`SIMULATED`, and every screen shows a **DEMO / SIMULATED** banner. The real
-Dhan integration (`apps/server/src/dhan`) is still in the repo, behind the switch.
+`SIMULATED`. Every screen shows the **DEMO · SIMULATED · orders → SIMULATED
+BROKER** badge at the bottom left. Click it, or press **D**, to open the replay
+controls: market time, replay speed and the demo's kill switch (Esc closes
+them). The real Dhan integration (`apps/server/src/dhan`) is still in the
+repo, behind the switch.
+
+The Strategies page offers nine sample strategies, all named `DEMO · …`. Each
+card shows a backtest of that strategy over the last 10 sessions of the
+simulated data: P&L, trades, win rate and max drawdown, from core's own paper
+engine with ₹5,00,000 of paper capital and ₹2,000 risked per trade. It also
+shows the stock's price, its change today and a sparkline of today's session
+on the replay clock, refreshed every 3 s. These are computed figures on
+seeded data, and every label says "simulated". Some samples win, some lose,
+and one has no signal in the window.
 
 ```bash
 npm run demo                     # same as demo:local
@@ -56,9 +68,10 @@ npm run demo:showcase -- --reset # the same, from a clean state: same seed, same
 npm run demo:kill -- on|off|status   # the demo's kill switch (a file, like /etc/nct/KILL)
 ```
 
-`demo:showcase` creates three sample strategies (RSI 14 < 30 AND price above
-VWAP; EMA 9 crossing above EMA 21; price below the lower Bollinger Band with
-volume above its 20-bar average). It then runs, through the product's own HTTP API:
+`demo:showcase` saves the sample strategies. Three of them are used in its
+scenarios: RSI 14 < 30 AND price above VWAP; EMA 9 crossing above EMA 21;
+price below the lower Bollinger Band with volume above its 20-bar average. It
+then runs, through the product's own HTTP API:
 
 1. A full run on the replay clock: armed, then entry, holding and an exit by target or stop.
 2. Order guards blocking orders: a TCS order over the ₹2,000 cap, and a limit 15% from the price (10% band).
@@ -76,7 +89,7 @@ Settings (in `.env.demo` at the repo root, or the environment; all optional):
 | `DEMO_MODE` | `true` | Forced on by the demo scripts. Any value but empty/`false` turns it on for `apps/server` |
 | `DEMO_SEED` | `nct-demo-1` | Seed of the market data and the broker's latency/fills. Same seed, same bars |
 | `DEMO_DATE` | `2026-12-01` | First replayed trading day (must be a trading day) |
-| `DEMO_SPEED` | `60` | Replay speed: 1, 30, 60, 120 … (also `--speed N`, or the buttons in the demo banner) |
+| `DEMO_SPEED` | `60` | Replay speed: 1, 30, 60, 120 … (also `--speed N`, or the badge's controls / D) |
 | `DEMO_DIR` | `apps/server/.cache/demo` | Demo state: orders, runs, simulated account, ledger, clock, `KILL` |
 | `DEMO_CLEAN_UI` | `false` | Recording mode for the web app (UI only); `true`, `1`, `yes` or `on` turns it on. Also `--clean` |
 | `PORT` | `8787` | API port |
@@ -84,9 +97,9 @@ Settings (in `.env.demo` at the repo root, or the environment; all optional):
 Flags: `--reset`, `--seed S`, `--date YYYY-MM-DD`, `--speed N`, `--no-web` (API only), `--clean`.
 
 **Clean recording mode** (`npm run demo:local:clean`, or `DEMO_CLEAN_UI=true`).
-The web app hides the DEMO / SIMULATED banner and the floating mode badge at
-the bottom left. Press **D** to open the replay-speed and kill-switch
-controls in a small panel at the top right; press D again or Esc to close it.
+The web app hides the floating mode badge at the bottom left as well. Press
+**D** to open the replay-speed and kill-switch controls in a small panel at
+the top right; press D again or Esc to close it.
 Three small labels stay visible: the "Simulated broker · DEMO" pill in the
 header, the SIMULATED tag on the live-run card, and the "Simulated broker
 account (DEMO)" heading. The flag changes the UI only. The server enforces
