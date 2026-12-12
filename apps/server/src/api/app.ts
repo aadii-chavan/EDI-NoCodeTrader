@@ -43,8 +43,10 @@ import type { RunStore } from '../runs/store'
 import { tokenMatches } from './auth'
 
 export type AppDeps = {
-  config: Pick<Config, 'env' | 'dryRun'>
+  config: Pick<Config, 'env' | 'dryRun'> & { demo?: boolean }
   apiToken: string
+  /** DEMO_MODE only: the replay clock and demo settings, added to GET /mode. */
+  demo?: (() => Record<string, unknown>) | null
   /** null when Dhan credentials are missing. */
   market: Market | null
   runs: RunService | null
@@ -93,7 +95,10 @@ export function createApp(deps: AppDeps) {
 
   app.get('/health', c => c.json({ ok: true }))
 
-  app.get('/mode', c => c.json({ env: deps.config.env, dryRun: deps.config.dryRun, label: modeLabel(deps.config), orders: orderTarget(deps.config) }))
+  app.get('/mode', c => c.json({
+    env: deps.config.env, dryRun: deps.config.dryRun, label: modeLabel(deps.config), orders: orderTarget(deps.config),
+    ...(deps.demo ? { demo: deps.demo() } : {}),
+  }))
 
   /** The listed instrument for a path symbol ("TCS", "hdfc%20bank"), or null. */
   const symbolOf = (raw: string) => findInstrument(normSymbol(raw))?.symbol ?? null

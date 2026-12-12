@@ -132,4 +132,9 @@ describe('only OrderManager calls a broker', () => {
     expect(using(/new DhanBroker\(/)).toEqual(['src/orders/wiring.ts'])
     expect(using(/\.orderRequest\(/)).toEqual(['src/orders/brokers.ts'])
   })
+
+  it('a SimulatedBroker is created only in demo/runtime.ts (DEMO_MODE wiring), and a DhanClient never in demo code', () => {
+    expect(using(/new SimulatedBroker\(/)).toEqual(['src/demo/runtime.ts'])
+    expect(using(/new DhanClient\(/).filter(f => f.startsWith('src/demo/') || f.includes('demo'))).toEqual([])
+  })
 })

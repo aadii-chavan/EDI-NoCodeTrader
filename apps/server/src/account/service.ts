@@ -137,6 +137,8 @@ export class AccountService {
     redact: (s: string) => string
     now?: () => number
     cacheMs?: number
+    /** Where the data comes from, for the UI (default: the Dhan endpoint). */
+    source?: (kind: AccountKind) => string
   }
 
   constructor(o: AccountService['o']) {
@@ -146,7 +148,7 @@ export class AccountService {
   async get<K extends AccountKind>(kind: K): Promise<AccountAnswer<K>> {
     const now = (this.o.now ?? Date.now)()
     const ttl = this.o.cacheMs ?? CACHE_MS
-    const source = `Dhan GET /v2${ACCOUNT_PATH[kind]}`
+    const source = this.o.source ? this.o.source(kind) : `Dhan GET /v2${ACCOUNT_PATH[kind]}`
     const hit = this.cache.get(kind)
     if (hit && now - hit.at < ttl) return { kind, source, fetchedAt: hit.at, cached: true, data: hit.data as AccountData[K] }
     let p = this.inflight.get(kind)

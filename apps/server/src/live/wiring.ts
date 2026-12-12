@@ -8,7 +8,7 @@ import { lastPrice } from '../market'
 import type { DhanMarket, Market } from '../market'
 import type { OrderManager } from '../orders/manager'
 import { JsonFileLiveRunStore, LiveRunService } from './service'
-import type { Schedule } from './service'
+import type { LiveRunStore, Schedule } from './service'
 
 export function createLiveRunService(o: {
   config: { env: DhanEnv; dryRun: boolean; demo?: boolean; cacheDir: string }
@@ -20,9 +20,11 @@ export function createLiveRunService(o: {
   redact: (s: string) => string
   now?: () => number
   schedule?: Schedule
+  /** The run store (default: JSON files under cacheDir/live-runs). */
+  store?: LiveRunStore
 }): LiveRunService {
   return new LiveRunService({
-    store: new JsonFileLiveRunStore(o.config.cacheDir), config: o.config, redact: o.redact, schedule: o.schedule,
+    store: o.store ?? new JsonFileLiveRunStore(o.config.cacheDir), config: o.config, redact: o.redact, schedule: o.schedule,
     deps: {
       orders: o.orders, now: o.now ?? Date.now, log: o.log,
       lastPrice: (symbol, now) => lastPrice(o.market, symbol, now),
