@@ -25,12 +25,22 @@ const make = () => DemoRuntime.create({
   settings: { seed: 'nct-demo-1', date: '2026-12-01', speed: 60, dir }, log: m => void logs.push(m), clockMode: 'manual', env: {},
 })
 
+/** Every test here fails if anything in the demo runtime calls fetch: the demo makes no network call at all. */
+const realFetch = globalThis.fetch
+let fetchCalls: string[] = []
 beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'nct-demo-'))
   logs.length = 0
+  fetchCalls = []
+  globalThis.fetch = (async (input: unknown) => {
+    fetchCalls.push(String(input))
+    throw new Error(`DEMO_MODE made a network call: ${String(input)}`)
+  }) as typeof fetch
 })
 afterEach(async () => {
+  globalThis.fetch = realFetch
   await rm(dir, { recursive: true, force: true })
+  expect(fetchCalls).toEqual([])
 })
 
 /** Runs the replay until the run ends (or `until`), returning its final state. */
