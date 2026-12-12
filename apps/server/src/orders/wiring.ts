@@ -27,7 +27,7 @@ export function createOrderManager(o: {
   if (!o.config.credentials) throw new Error('Dhan credentials are required for the order path.')
   return new OrderManager({
     broker: new DhanBroker(o.dhan.client, o.config.credentials.clientId),
-    config: { env: o.config.env, dryRun: o.config.dryRun },
+    config: { env: o.config.env, dryRun: o.config.dryRun, demo: o.config.demo },
     store: new JsonFileOrderStore(o.config.cacheDir),
     resolve: async symbol => {
       const [r] = await o.dhan.resolve([symbol])

@@ -25,7 +25,7 @@ export type OrderRecord = {
   id: string
   intent: OrderIntent
   /** Where a send went or would go (DHAN_ENV): 'sandbox' or 'live'; null if rejected before that was decided. */
-  target: 'live' | 'sandbox' | null
+  target: 'live' | 'sandbox' | 'demo' | null
   securityId: number | null
   outcome: OrderOutcome
   /** Broker status (PENDING, TRADED, CANCELLED, ...), or REJECTED_BY_GUARD / DRY_RUN / DRY_RUN_CANCELLED / SENDING. */

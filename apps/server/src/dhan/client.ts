@@ -15,7 +15,7 @@
  * timeout errors. Auth, subscription and bad-request errors are not retried.
  */
 import type { Credentials, DhanEnv } from '../config'
-import { redact } from '../config'
+import { demoModeOn, redact } from '../config'
 import { DhanError, errorForResponse, makeError } from './errors'
 import type { DhanErrorKind } from './errors'
 import {
@@ -89,6 +89,8 @@ export class DhanClient {
   readonly accountQueue: RateQueue
 
   constructor(o: ClientOptions) {
+    // Fail closed: with DEMO_MODE on nothing may reach Dhan, so no client is ever built.
+    if (demoModeOn(process.env)) throw new Error('DEMO_MODE is on: refusing to construct a DhanClient (no broker network calls in demo mode).')
     this.env = o.env
     this.baseUrl = o.baseUrl.replace(/\/+$/, '')
     this.creds = o.credentials

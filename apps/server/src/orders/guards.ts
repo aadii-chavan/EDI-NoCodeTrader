@@ -4,7 +4,7 @@
  */
 import { existsSync } from 'node:fs'
 import { MARKET_OPEN_MIN, findInstrument, istParts, isTradingDay, normSymbol, onTick } from '@nct/core'
-import type { DhanEnv } from '../config'
+import type { DhanEnv, OrderTargetName } from '../config'
 import { CONFIRM_PHRASE, CORRELATION_ID } from './types'
 import type { OrderIntent } from './types'
 
@@ -93,10 +93,12 @@ export function checkGuards(intent: OrderIntent, ctx: { now: number; lastPrice: 
  * credential variables). Fail-safe config turns any missing or odd DHAN_ENV /
  * DRY_RUN into sandbox with DRY_RUN=true, which never sends.
  */
-export function realSendAllowed(config: { env: DhanEnv; dryRun: boolean }, confirm: string | null | undefined): { allowed: boolean; target: DhanEnv; reasons: string[] } {
+export function realSendAllowed(config: { env: DhanEnv; dryRun: boolean; demo?: boolean }, confirm: string | null | undefined): { allowed: boolean; target: OrderTargetName; reasons: string[] } {
   const reasons: string[] = []
+  // DEMO_MODE: the target is the simulated broker, whatever DHAN_ENV says; the rest of the gate is unchanged.
+  const target: OrderTargetName = config.demo ? 'demo' : config.env
   if (config.env !== 'live' && config.env !== 'sandbox') reasons.push('DHAN_ENV is neither live nor sandbox')
   if (config.dryRun !== false) reasons.push('DRY_RUN is not false')
   if (confirm !== CONFIRM_PHRASE) reasons.push(`the request did not carry confirm="${CONFIRM_PHRASE}"`)
-  return { allowed: reasons.length === 0, target: config.env, reasons }
+  return { allowed: reasons.length === 0, target, reasons }
 }

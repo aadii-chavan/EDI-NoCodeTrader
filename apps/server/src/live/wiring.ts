@@ -11,7 +11,7 @@ import { JsonFileLiveRunStore, LiveRunService } from './service'
 import type { Schedule } from './service'
 
 export function createLiveRunService(o: {
-  config: { env: DhanEnv; dryRun: boolean; cacheDir: string }
+  config: { env: DhanEnv; dryRun: boolean; demo?: boolean; cacheDir: string }
   dhan: { resolve(symbols: readonly string[]): Promise<{ tick: number | null }[]> }
   /** Quotes and bars; with latestBars/prepare (DhanMarket) armed checks use fresh bars and preload history. */
   market: Market & Partial<Pick<DhanMarket, 'latestBars' | 'prepare'>>

@@ -8,10 +8,18 @@
 import path from 'node:path'
 
 export type DhanEnv = 'live' | 'sandbox'
+/** Where orders go: a Dhan environment, or the in-process simulated broker (DEMO_MODE only). */
+export type OrderTargetName = DhanEnv | 'demo'
 
 export type Credentials = { clientId: string; accessToken: string }
 
 export type Config = {
+  /**
+   * DEMO_MODE: fully offline. No Dhan client is built, no DHAN_* variable is
+   * read, and the mode is always SIMULATED (orders go to the in-process
+   * SimulatedBroker, prices come from the seeded SimulatedMarketData).
+   */
+  demo: boolean
   env: DhanEnv
   /** Phase 1 is market data only; dry-run is carried for the order phase and reported at startup. */
   dryRun: boolean
@@ -41,7 +49,45 @@ const DEFAULT_CACHE_DIR = path.resolve(import.meta.dirname, '..', '.cache')
 
 type Env = Record<string, string | undefined>
 
+/**
+ * DEMO_MODE, fail closed: unset (or empty) means off, exactly "false" means
+ * off, and any other value ("true", "1", "TRUE", a typo) means demo, so a
+ * mistyped switch can never fall through to a real broker.
+ */
+export function demoModeOn(env: Env = process.env): boolean {
+  const raw = env.DEMO_MODE?.trim().toLowerCase()
+  return raw !== undefined && raw !== '' && raw !== 'false'
+}
+
+/** The demo's own folder for state (live runs, orders, ledger, kill file), never the real cache. */
+const DEFAULT_DEMO_DIR = path.resolve(import.meta.dirname, '..', '.cache-demo')
+
+/**
+ * The demo config: SIMULATED, sending to the in-process simulated broker
+ * only. DHAN_* variables are not read at all. If the environment also asks
+ * for live (DHAN_ENV=live) that request is refused here, with a warning.
+ */
+function demoConfig(env: Env): Config {
+  const warnings = ['DEMO_MODE is on: no Dhan client, no DHAN_* credentials, no broker network calls; LIVE and LIVE DATA are unavailable']
+  if (env.DHAN_ENV?.trim().toLowerCase() === 'live') warnings.push('DHAN_ENV=live was ignored because DEMO_MODE is on (fail closed to SIMULATED)')
+  return {
+    demo: true,
+    env: 'sandbox',
+    // Orders go to the SimulatedBroker (it has no network code), so the real-send gate stays the same as the product's.
+    dryRun: false,
+    baseUrl: DEMO_URL,
+    credentials: null,
+    missing: [],
+    warnings,
+    cacheDir: env.DEMO_DIR?.trim() ? path.resolve(env.DEMO_DIR.trim()) : DEFAULT_DEMO_DIR,
+  }
+}
+
+/** Where demo orders "go": a label, not a URL any code can fetch. */
+export const DEMO_URL = 'sim://simulated-broker (in-process, no network)'
+
 export function loadConfig(env: Env = process.env): Config {
+  if (demoModeOn(env)) return demoConfig(env)
   const warnings: string[] = []
   const rawEnv = env.DHAN_ENV?.trim().toLowerCase()
   const rawDry = env.DRY_RUN?.trim().toLowerCase()
@@ -62,6 +108,7 @@ export function loadConfig(env: Env = process.env): Config {
   const missing = [!clientId && vars.clientId, !accessToken && vars.accessToken].filter((x): x is string => !!x)
 
   return {
+    demo: false,
     env: dhanEnv,
     dryRun,
     baseUrl: BASE_URL[dhanEnv],
@@ -74,6 +121,15 @@ export function loadConfig(env: Env = process.env): Config {
 
 /** The active mode, safe to print: no secret values, only whether each credential is set. */
 export function describeConfig(c: Config): string {
+  if (c.demo) {
+    return [
+      '[nct] Mode: DEMO / SIMULATED (DEMO_MODE=true)',
+      `[nct] Orders: SimulatedBroker ${DEMO_URL}; no Dhan client is built`,
+      '[nct] Market data: SimulatedMarketData (seeded, offline)',
+      `[nct] Demo state: ${c.cacheDir}`,
+      ...c.warnings.map(w => `[nct] ${w.startsWith('DEMO_MODE is on') ? 'Fail-closed' : 'Warning'}: ${w}`),
+    ].join('\n')
+  }
   const vars = CREDENTIAL_VARS[c.env]
   const lines = [
     `[nct] Dhan environment: ${c.env} (${c.baseUrl})`,
@@ -107,14 +163,22 @@ export type ModeLabel = 'SIMULATED' | 'LIVE DATA' | 'LIVE'
  *   LIVE:      real market data with dry-run off
  * Fail-safe config means a missing or odd DHAN_ENV / DRY_RUN is SIMULATED.
  */
-export const modeLabel = (c: Pick<Config, 'env' | 'dryRun'>): ModeLabel =>
-  c.env === 'sandbox' ? 'SIMULATED' : c.dryRun ? 'LIVE DATA' : 'LIVE'
+export const modeLabel = (c: Pick<Config, 'env' | 'dryRun'> & { demo?: boolean }): ModeLabel =>
+  c.demo || c.env === 'sandbox' ? 'SIMULATED' : c.dryRun ? 'LIVE DATA' : 'LIVE'
 
 /**
  * Where orders go, safe to show: the DHAN_ENV target and its endpoint, and
  * whether real sends are possible at all (they still need the confirm phrase).
  */
-export function orderTarget(c: Pick<Config, 'env' | 'dryRun'>) {
+export function orderTarget(c: Pick<Config, 'env' | 'dryRun'> & { demo?: boolean }) {
+  if (c.demo) {
+    return {
+      target: 'demo' as const,
+      url: DEMO_URL,
+      credentials: 'none (DEMO_MODE: no broker credentials are read)',
+      realSends: 'to the simulated broker only (DEMO_MODE); the confirm phrase is still required, as in the product',
+    }
+  }
   return {
     target: c.env,
     url: `${BASE_URL[c.env]}/orders`,

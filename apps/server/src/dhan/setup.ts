@@ -30,7 +30,8 @@ export const redactingLog = (config: Config, write: (m: string) => void = m => c
 
 /** Dhan client, store and resolver for `config`, or null when its credentials are missing. */
 export function dhanServices(config: Config, log: (m: string) => void, opts: { fetch?: FetchLike } = {}): DhanServices | null {
-  if (!config.credentials) return null
+  // DEMO_MODE never builds a Dhan client (and its config carries no credentials).
+  if (config.demo || !config.credentials) return null
   // Environment, base URL and credentials all come from the same DHAN_ENV choice in config.ts.
   const client = new DhanClient({ env: config.env, baseUrl: config.baseUrl, credentials: config.credentials, onWarn: log, fetch: opts.fetch })
   const store = new CandleStore(client, config.cacheDir, log)
@@ -59,6 +60,10 @@ export async function setup(symbols: readonly string[]): Promise<Setup> {
   const config = loadConfig()
   console.log(describeConfig(config))
   const log = redactingLog(config)
+  if (config.demo) {
+    console.error('[nct] DEMO_MODE is on: this script talks to Dhan, so it does not run. Use npm run demo:local or npm run demo:showcase.')
+    process.exit(2)
+  }
   const services = dhanServices(config, log)
   if (!services) {
     console.error(`[nct] Set ${config.missing.join(' and ')} in the environment to call Dhan (${config.env}).`)

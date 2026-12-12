@@ -80,7 +80,7 @@ export class LiveRunService {
   private active: LiveRunner | null = null
   private readonly o: {
     store: LiveRunStore
-    config: { env: DhanEnv; dryRun: boolean }
+    config: { env: DhanEnv; dryRun: boolean; demo?: boolean }
     deps: Omit<RunnerDeps, 'save'>
     schedule?: Schedule
     redact?: (s: string) => string

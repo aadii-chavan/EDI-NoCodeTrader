@@ -15,7 +15,7 @@
  * The record is saved as `sending` before a real request goes out, so even a
  * crash mid-request can't lead to a second send of the same correlationId.
  */
-import type { DhanEnv } from '../config'
+import type { DhanEnv, OrderTargetName } from '../config'
 import { DhanError } from '../dhan/errors'
 import { checkGuards, killSwitch, parseIntent, realSendAllowed } from './guards'
 import type { GuardFailure } from './guards'
@@ -36,7 +36,7 @@ export type CancelResult =
 
 export type OrderManagerOptions = {
   broker: Broker
-  config: { env: DhanEnv; dryRun: boolean }
+  config: { env: DhanEnv; dryRun: boolean; demo?: boolean }
   store: OrderStore
   /** Dhan security ID and tick size (rupees) of a listed symbol. */
   resolve: (symbol: string) => Promise<{ securityId: number; tick: number | null }>
@@ -89,10 +89,17 @@ export class OrderManager {
     return `${target.toUpperCase()} (${w.url})`
   }
 
-  /** A broker must send where DHAN_ENV says (a mock broker is a test double and goes nowhere). */
-  private targetMismatch(target: 'live' | 'sandbox'): string | null {
+  /**
+   * A broker must send where DHAN_ENV says (a mock broker is a test double and
+   * goes nowhere). Fail closed both ways: in DEMO_MODE only the simulated
+   * broker may be called, and the simulated broker only in DEMO_MODE.
+   */
+  private targetMismatch(target: OrderTargetName): string | null {
     const b = this.o.broker.target
-    return b === 'mock' || b === target ? null : `The broker sends to ${b} but DHAN_ENV is ${target}; nothing sent.`
+    if (b === 'mock') return null
+    if (target === 'demo' && b !== 'demo') return `DEMO_MODE is on but the broker sends to ${b}; nothing sent.`
+    if (b === 'demo' && target !== 'demo') return `The simulated broker is only for DEMO_MODE, but the target is ${target}; nothing sent.`
+    return b === target ? null : `The broker sends to ${b} but DHAN_ENV is ${target}; nothing sent.`
   }
 
   private show(w: WouldSend): string {

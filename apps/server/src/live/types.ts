@@ -2,7 +2,7 @@
  * Live run state. Saved to the JSON store on every transition.
  */
 import type { StrategySpec } from '@nct/core'
-import type { DhanEnv, ModeLabel } from '../config'
+import type { ModeLabel, OrderTargetName } from '../config'
 import type { LiveCheck } from './armed'
 
 /** Timings and limits of the live runner. */
@@ -58,7 +58,7 @@ export type LiveRun = {
   specHash: string
   symbol: string
   /** Where orders go (DHAN_ENV). */
-  target: DhanEnv
+  target: OrderTargetName
   /** REAL sends orders through OrderManager; DRY sends nothing and simulates fills at the last price. */
   mode: 'REAL' | 'DRY'
   label: ModeLabel
@@ -90,6 +90,6 @@ export type LiveRun = {
   checks?: LiveCheck[]
 }
 
-/** SIMULATED for the sandbox, LIVE for real sends to live, LIVE DATA for a dry run on live data. */
-export const runLabel = (target: DhanEnv, mode: 'REAL' | 'DRY'): ModeLabel =>
-  target === 'sandbox' ? 'SIMULATED' : mode === 'REAL' ? 'LIVE' : 'LIVE DATA'
+/** SIMULATED for the sandbox and the demo's simulated broker, LIVE for real sends to live, LIVE DATA for a dry run on live data. */
+export const runLabel = (target: OrderTargetName, mode: 'REAL' | 'DRY'): ModeLabel =>
+  target === 'sandbox' || target === 'demo' ? 'SIMULATED' : mode === 'REAL' ? 'LIVE' : 'LIVE DATA'

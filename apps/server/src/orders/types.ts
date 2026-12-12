@@ -43,8 +43,11 @@ export type WouldSend = { method: 'POST' | 'DELETE' | 'GET'; url: string; header
 
 export interface Broker {
   readonly name: string
-  /** Where this broker sends: the Dhan environment its client was built for, or 'mock'. */
-  readonly target: 'live' | 'sandbox' | 'mock'
+  /**
+   * Where this broker sends: the Dhan environment its client was built for,
+   * 'demo' (SimulatedBroker: in-process, DEMO_MODE only) or 'mock' (tests).
+   */
+  readonly target: 'live' | 'sandbox' | 'demo' | 'mock'
   placeOrder(intent: BrokerIntent): Promise<BrokerAck>
   cancelOrder(orderId: string): Promise<BrokerAck>
   getOrder(orderId: string): Promise<BrokerOrder>
