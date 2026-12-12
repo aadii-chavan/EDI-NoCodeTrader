@@ -185,6 +185,18 @@ export class ReplayClock {
     return ran
   }
 
+  /**
+   * Either mode: skips forward to 09:14 IST on the next replayed trading day
+   * (never backwards). Timers already set fire on their wall schedule; the
+   * live runner re-reads the clock when they do, so it just sees a new day.
+   */
+  skipToNextSession(): number {
+    const k = Math.floor(this.position() / WINDOW_MS) + 1
+    this.anchorPos = Math.max(this.position(), k * WINDOW_MS + 4 * MINUTE_MS)
+    this.anchorWall = this.wallNow()
+    return this.now()
+  }
+
   /** Manual: callbacks still queued. */
   get pending(): number {
     return this.queue.length

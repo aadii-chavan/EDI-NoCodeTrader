@@ -5,7 +5,7 @@
  *   GET  /audit               the server ledger: {entries, status} (chain re-verified)
  *   GET  /demo/state          clock, seed, date, kill switch, symbols
  *   GET  /demo/live-runs      every live run (id, status), newest first
- *   POST /demo/clock          {speed?, paused?}
+ *   POST /demo/clock          {speed?, paused?, next?: 'session'} (next: skip to 09:14 on the next trading day)
  *   POST /demo/kill           {on: boolean}   the kill-switch file under DEMO_DIR
  *   GET  /demo/strategies     the sample strategies the showcase created ([] before)
  *   POST /demo/strategies     creates them
@@ -46,6 +46,10 @@ export function mountDemoRoutes(app: Hono, rt: DemoRuntime): void {
     if (b.paused !== undefined) {
       if (typeof b.paused !== 'boolean') return c.json({ error: 'invalid_paused' }, 400)
       rt.clock.setPaused(b.paused)
+    }
+    if (b.next !== undefined) {
+      if (b.next !== 'session') return c.json({ error: 'invalid_next', message: 'next: only "session" (09:14 IST on the next trading day).' }, 400)
+      rt.clock.skipToNextSession()
     }
     rt.saveClock()
     return c.json(rt.info())

@@ -26,6 +26,7 @@
  */
 import type { ChildProcess } from 'node:child_process'
 import { immediateBuySpec } from '../src/live/spec'
+import { istParts } from '@nct/core'
 import { istClock, parseDemoFlags } from '../src/demo/cli'
 import { BOLLINGER_VOLUME, DEMO_STRATEGIES } from '../src/demo/strategies'
 import type { LiveRun } from '../src/live/types'
@@ -92,7 +93,13 @@ async function showcase(api: Api, reset: boolean, speed: number) {
     say('Reset: demo state wiped; replaying from the seed at 09:14 IST.')
   }
   await api('POST', '/demo/kill', { on: false })
-  const state = (await api<{ seed: string; date: string; clock: { now: number } }>('POST', '/demo/clock', { speed, paused: false })).body
+  let state = (await api<{ seed: string; date: string; clock: { now: number } }>('POST', '/demo/clock', { speed, paused: false })).body
+  // The scenarios need a session ahead of them: past 11:00 IST, move to the next trading day's open.
+  const minutes = istParts(state.clock.now).minutes
+  if (minutes > 11 * 60) {
+    state = (await api<typeof state>('POST', '/demo/clock', { next: 'session' })).body
+    say(`Market time was late in the session: skipped to ${istParts(state.clock.now).dateKey} 09:14 IST (use --reset to replay from the seed's first day).`)
+  }
   say(`DEMO / SIMULATED · seed ${state.seed} · ${state.date} · market time ${istClock(state.clock.now)} IST · ${speed}x`)
   await clearRuns(api)
 

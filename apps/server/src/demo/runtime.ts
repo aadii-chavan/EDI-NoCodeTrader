@@ -139,7 +139,7 @@ export class DemoRuntime {
       store: liveStore,
     })
     const account = new AccountService({
-      read: p => broker.accountRead(p), redact, cacheMs: 1_000,
+      read: p => broker.accountRead(p), redact, cacheMs: 1_000, now,
       source: (k: AccountKind) => `Simulated broker (DEMO_MODE, offline): ${k}`,
     })
     const runStore = new JsonFileRunStore(s.dir)

@@ -34,6 +34,16 @@ describe('ReplayClock', () => {
     expect(istParts(tradingDayAfter(parseDemoDate('2026-12-24'), 1)).dateKey).toBe('2026-12-28')
   })
 
+  it('skips forward to 09:14 on the next trading day, in realtime mode too', () => {
+    let wall = 0
+    const fri = parseDemoDate('2026-12-04')
+    const c = new ReplayClock({ startDay: fri, speed: 60, startAt: istTime(fri, 13 * 60), wallNow: () => wall })
+    c.skipToNextSession()
+    expect(hhmm(c.now())).toBe('2026-12-07 09:14')
+    wall += 60_000 // the clock keeps running from there
+    expect(hhmm(c.now())).toBe('2026-12-07 10:14')
+  })
+
   it('refuses a start date that is not a trading day', () => {
     expect(() => parseDemoDate('2026-12-05')).toThrow(/not an NSE trading day/)
     expect(() => parseDemoDate('2026-12-25')).toThrow(/not an NSE trading day/)
