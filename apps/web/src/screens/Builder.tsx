@@ -31,7 +31,8 @@ export function Builder({ app, server, live }: { app: App; server: ServerLink; l
       <Review app={app} />
 
       <ActionArea app={app} server={server} live={live} />
-      <Advanced app={app} server={server} />
+      {/* DEMO_MODE: no in-browser sample-price simulation (the server runs everything). */}
+      {!server.demo && <Advanced app={app} server={server} />}
       <StickyActions app={app} server={server} />
     </div>
   )
@@ -66,7 +67,7 @@ function StickyActions({ app, server }: { app: App; server: ServerLink }) {
       {app.isDraft && (
         <button type="button" className="nct-bar-btn nct-bar-btn-primary" onClick={() => { app.saveDraft(); toast('Saved') }}>Save draft</button>
       )}
-      <button type="button" className="nct-bar-btn" onClick={() => jumpTo('builder-real-data')} disabled={!online} title={online ? undefined : 'Needs the server'}>Run on real data</button>
+      <button type="button" className="nct-bar-btn" onClick={() => jumpTo('builder-real-data')} disabled={!online} title={online ? undefined : 'Needs the server'}>{server.demo ? 'Run backtest' : 'Run on real data'}</button>
       <button type="button" className="nct-bar-btn" onClick={() => jumpTo('builder-run-live')} disabled={!online} title={online ? undefined : 'Needs the server'}>Run live</button>
     </div>
   )
@@ -156,7 +157,7 @@ function ActionArea({ app, server, live }: { app: App; server: ServerLink; live:
           {!app.isDraft && (
             <span style={{ font: `500 12px/1.5 ${F.body}`, color: C.muted }}>
               {app.isPaperRunning
-                ? 'A simulated run on sample prices is in progress (see Advanced), so the rules are locked.'
+                ? (server.demo ? 'A run is in progress, so the rules are locked.' : 'A simulated run on sample prices is in progress (see Advanced), so the rules are locked.')
                 : app.isPaused ? 'Paused. Resume it from the Live Monitor.' : 'Saved. Edit strategy to change its rules.'}
             </span>
           )}
@@ -168,7 +169,7 @@ function ActionArea({ app, server, live }: { app: App; server: ServerLink; live:
         ? <RealDataRun server={server} spec={app.spec} blocked={blocked} />
         : (
           <Section style={{ boxShadow: undefined }}>
-            <Eyebrow>Run on real data</Eyebrow>
+            <Eyebrow>{server.demo ? 'Backtest' : 'Run on real data'}</Eyebrow>
             <div style={{ marginTop: 10, font: `500 13px/1.6 ${F.body}`, color: C.muted }}>
               Needs the server. {server.status.state === 'offline' ? 'It is offline.' : 'Checking the connection…'}
             </div>

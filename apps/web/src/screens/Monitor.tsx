@@ -43,7 +43,7 @@ export function Monitor({ app, server, live }: { app: App; server: ServerLink; l
         )}
         {stripSymbol && (
           <div style={{ marginTop: 18, paddingTop: 16, borderTop: `1px solid ${C.line2}` }}>
-            <PriceStrip server={server} symbol={stripSymbol} label="Live price" />
+            <PriceStrip server={server} symbol={stripSymbol} label={server.demo ? 'Price' : 'Live price'} />
           </div>
         )}
       </Section>

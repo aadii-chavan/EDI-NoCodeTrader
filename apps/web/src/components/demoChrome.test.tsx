@@ -89,16 +89,21 @@ describe('DEMO_CLEAN_UI on: recording mode', () => {
 
 describe('demo mode, clean or not', () => {
   for (const flag of [undefined, false, true]) {
-    it(`cleanUi ${String(flag)}: no header broker pill in demo mode; the run card is tagged SIMULATED`, () => {
+    it(`cleanUi ${String(flag)}: no header broker pill and no status / mode chips on a demo run card`, () => {
       expect(renderToStaticMarkup(<BrokerPill status={statusOf(flag)} />)).toBe('')
-      const head = renderToStaticMarkup(<LiveHeroHead run={run} />)
-      expect(head).toContain('SIMULATED')
-      expect(head).toContain('DEMO: orders → the simulated broker')
+      const head = renderToStaticMarkup(<LiveHeroHead run={{ ...run, status: 'no_signal' }} />)
+      expect(head).toContain('WIPRO')
+      expect(head).not.toMatch(/SIMULATED|NO SIGNAL/i)
     })
   }
 })
 
 describe('not a demo server: no demo chrome', () => {
+  it('a real run card keeps its status and mode chips', () => {
+    const head = renderToStaticMarkup(<LiveHeroHead run={{ ...run, target: 'sandbox', label: 'LIVE DATA', mode: 'DRY' }} />)
+    expect(head).toContain('DRY')
+  })
+
   it('a real server or none: no banner, the usual floating badge', () => {
     const off: ServerStatus = { state: 'offline', checkedAt: 0, message: 'x' } as ServerStatus
     expect(demoChrome(off)).toEqual({ floatingBadge: true, controls: null })

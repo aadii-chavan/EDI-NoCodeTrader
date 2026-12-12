@@ -17,7 +17,7 @@ import { C, F, NEG } from '../lib/theme'
 import { inr, istClock, shareGrammar, shares } from '../lib/uiFormat'
 import { Eyebrow, LinkBtn, PrimaryBtn } from './ui'
 import { liveRunMode } from '../server/mode'
-import { CONFIRM_PHRASE, LIVE_LIMITS, entryChoices, exitsText, liveWarnings, planLiveStart } from '../server/liveStart'
+import { CONFIRM_PHRASE, LIVE_LIMITS, demoAutoStart, entryChoices, exitsText, liveWarnings, planLiveStart } from '../server/liveStart'
 import type { LiveEntry } from '../server/liveStart'
 import { EXIT_TEXT, STAGE_TEXT, isLiveActive, liveBlocked, liveStoppable, needsAttention } from '../server/poll'
 import type { LiveCheck, LiveRun } from '../server/api'
@@ -186,7 +186,7 @@ export function LiveRunStart({ server, live, spec, strategyId }: {
             border: `1px solid ${planned === 'REAL' ? '#c78d80' : C.line4}`,
           }}
         >
-          {demo ? (planned === 'REAL' ? 'DEMO · ORDERS → SIMULATED BROKER' : 'DEMO · DRY · nothing is sent') : planned === 'REAL' ? `REAL ORDERS → ${mode.orders.target.toUpperCase()}` : 'DRY · nothing is sent'}
+          {demo ? 'Run · 1 share' : planned === 'REAL' ? `REAL ORDERS → ${mode.orders.target.toUpperCase()}` : 'DRY · nothing is sent'}
         </span>
       </div>
 
@@ -223,12 +223,23 @@ export function LiveRunStart({ server, live, spec, strategyId }: {
         <label style={{ display: 'block', marginBottom: 14 }}>
           <span style={{ ...note, display: 'block', color: '#8d3120', fontWeight: 700 }}>
             {demo
-              ? <>Demo: the same confirm step as the product. Type {CONFIRM_PHRASE} to send the order to the simulated broker (no real broker is connected).</>
+              ? <>Type {CONFIRM_PHRASE} to start the run. It opens on the Live Monitor.</>
               : <>Real sends are enabled. Type {CONFIRM_PHRASE} to send a real order to {mode.orders.target.toUpperCase()}.</>}
           </span>
           <input
             value={typed}
-            onChange={e => setTyped(e.target.value)}
+            onChange={e => {
+              const v = e.target.value
+              // DEMO_MODE: the phrase itself starts the run (it goes to the in-process broker); onStarted opens the Live Monitor.
+              // A real server still needs the button press.
+              const auto = !blocked && !s.busy ? demoAutoStart(spec, mode, v, entry) : null
+              if (auto) {
+                setTyped('')
+                live.start(auto, strategyId)
+                return
+              }
+              setTyped(v)
+            }}
             autoComplete="off"
             spellCheck={false}
             aria-label={`Type ${CONFIRM_PHRASE} to confirm`}
@@ -243,7 +254,7 @@ export function LiveRunStart({ server, live, spec, strategyId }: {
 
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
         <PrimaryBtn onClick={start} disabled={!canStart}>
-          {s.busy === 'start' ? 'Starting…' : demo ? (planned === 'REAL' ? 'Start demo run (simulated broker)' : 'Start demo run (DRY)') : planned === 'REAL' ? 'Start live run (real orders)' : 'Start live run (DRY)'}
+          {s.busy === 'start' ? 'Starting…' : demo ? 'Start run' : planned === 'REAL' ? 'Start live run (real orders)' : 'Start live run (DRY)'}
         </PrimaryBtn>
         {blocked && <span style={note}>A live run is already tracked (shown above). One live run at a time.</span>}
         {!blocked && !plan.ok && <span style={{ ...note, color: planned === 'REAL' ? '#8d3120' : NEG }}>{plan.reason}</span>}

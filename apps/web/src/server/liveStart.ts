@@ -87,3 +87,15 @@ export function planLiveStart(spec: StrategySpec, mode: ModeInfo | null, typed: 
   if (typed !== CONFIRM_PHRASE) return { ok: false, reason: `Real sends are enabled: type ${CONFIRM_PHRASE} exactly to start.` }
   return { ok: true, mode: 'REAL', spec: liveSpecOf(spec, entry), confirm: typed }
 }
+
+/**
+ * DEMO_MODE only: typing the confirm phrase starts the run at once (no button
+ * press). The plan, or null: not a demo server, not the exact phrase, or the
+ * plan itself refuses. A real server never auto-starts: there the button is
+ * the deliberate act that sends a real order.
+ */
+export function demoAutoStart(spec: StrategySpec, mode: ModeInfo | null, value: string, entry: LiveEntry = entryChoices(spec)[0]): Extract<LiveStartPlan, { ok: true }> | null {
+  if (!mode?.demo?.on || mode.orders.target !== 'demo' || value.trim() !== CONFIRM_PHRASE) return null
+  const p = planLiveStart(spec, mode, CONFIRM_PHRASE, entry)
+  return p.ok ? p : null
+}

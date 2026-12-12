@@ -20,7 +20,7 @@ export function RealPrice({ server, spec }: { server: ServerLink; spec: Strategy
   if (server.status.state !== 'online') return null
   return (
     <Section style={{ boxShadow: undefined, padding: '18px 26px' }}>
-      <PriceStrip server={server} symbol={spec.action.symbol} label="Real price" />
+      <PriceStrip server={server} symbol={spec.action.symbol} label={server.demo ? 'Price' : 'Real price'} />
     </Section>
   )
 }
@@ -31,16 +31,19 @@ export function RealDataRun({ server, spec, blocked }: { server: ServerLink; spe
   const s = run.state
   if (server.status.state !== 'online') return null
   const busy = s.phase === 'starting' || s.phase === 'polling'
+  // DEMO_MODE: the same engine run, worded as a backtest (it is not on real market data there).
+  const demo = server.demo !== null
   return (
     <Section style={{ boxShadow: undefined }}>
-      <Eyebrow>Paper run on real data · not a backtest</Eyebrow>
+      <Eyebrow>{demo ? 'Backtest' : 'Paper run on real data · not a backtest'}</Eyebrow>
       <p style={{ ...smallNote, margin: '10px 0 16px', maxWidth: 640 }}>
-        The server steps this strategy through the paper engine on the last completed sessions of real market data,
-        one bar at a time, exactly as a paper run would. No orders are placed. It is not a backtest: no parameters are fitted.
+        {demo
+          ? 'Steps this strategy through the paper engine on the last completed sessions, one bar at a time. No orders are placed.'
+          : 'The server steps this strategy through the paper engine on the last completed sessions of real market data, one bar at a time, exactly as a paper run would. No orders are placed. It is not a backtest: no parameters are fitted.'}
       </p>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
         <PrimaryBtn onClick={() => run.start(spec)} disabled={busy || !!blocked}>
-          {busy ? 'Running on real data…' : 'Run on real data'}
+          {busy ? (demo ? 'Running backtest…' : 'Running on real data…') : demo ? 'Run backtest' : 'Run on real data'}
         </PrimaryBtn>
         {blocked && !busy && <span style={{ ...smallNote, color: NEG }}>{blocked}</span>}
         {s.phase !== 'idle' && <span style={{ ...smallNote, color: s.phase === 'failed' ? NEG : C.muted }}>{runPollText(s)}</span>}
@@ -48,10 +51,10 @@ export function RealDataRun({ server, spec, blocked }: { server: ServerLink; spe
       {s.phase === 'complete' && s.info.summary && (
         <div style={{ marginTop: 16, font: `500 13px/1.7 ${F.body}`, color: C.ink }}>
           <div style={smallNote}>
-            Real data, {s.info.summary.window.sessions.length} session(s): {istDate(s.info.summary.window.start)} to {istDate(s.info.summary.window.end)}
+            {demo ? 'Backtest' : 'Real data'}, {s.info.summary.window.sessions.length} session(s): {istDate(s.info.summary.window.start)} to {istDate(s.info.summary.window.end)}
             {s.info.summary.lastClose ? ` · last close ${s.info.summary.lastClose.symbol} ${rupees(s.info.summary.lastClose.price)}` : ''}
           </div>
-          <PaperReportView r={s.info.summary.report} title="Paper run on real data" />
+          <PaperReportView r={s.info.summary.report} title={demo ? 'Backtest' : 'Paper run on real data'} />
         </div>
       )}
     </Section>
