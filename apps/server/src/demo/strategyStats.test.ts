@@ -20,11 +20,12 @@ afterEach(async () => {
 const make = () => DemoRuntime.create({ settings: { seed: 'nct-demo-1', date: '2026-12-01', speed: 60, dir }, log: () => {}, clockMode: 'manual', env: {} })
 
 describe('demo sample strategies', () => {
-  it('nine samples, unique ids, all named DEMO ·, all valid for core and on stocks core lists', () => {
+  it('nine samples, unique ids (demo-…), plain names, all valid for core and on stocks core lists', () => {
     expect(DEMO_STRATEGIES).toHaveLength(9)
     expect(new Set(DEMO_STRATEGIES.map(s => s.id)).size).toBe(9)
     for (const s of DEMO_STRATEGIES) {
-      expect(s.name).toMatch(/^DEMO · /)
+      expect(s.id).toMatch(/^demo-/)
+      expect(s.name).not.toMatch(/demo|simulated/i)
       expect(errorsOf(validateSpec(s.spec, INSTRUMENTS)), s.id).toEqual([])
     }
   })

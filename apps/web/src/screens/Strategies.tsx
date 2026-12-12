@@ -195,7 +195,7 @@ function Header({ app, demo }: { app: App; demo: boolean }) {
         </h1>
         <p style={{ margin: '10px 0 0', font: `500 12px/1.5 ${F.body}`, color: C.faint }}>
           {demo
-            ? 'DEMO: figures are backtests and prices on seeded simulated market data, not real results.'
+            ? 'P&L figures are backtests over the last 10 sessions.'
             : 'Simulated runs and their P&L use sample prices, not real market data.'}
         </p>
         <div

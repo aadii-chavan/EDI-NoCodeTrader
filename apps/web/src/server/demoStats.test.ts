@@ -13,13 +13,15 @@ describe('demo strategy cards', () => {
     const c = demoCard(stat())
     expect(c.pnl).toBe('−₹14,105')
     expect(c.down).toBe(true)
-    expect(c.pnlLabel).toBe('Backtest · last 10 sessions · simulated data')
+    expect(c.pnlLabel).toBe('Backtest · last 10 sessions')
     expect(c.detail).toBe('20 trades · 35% wins · max drawdown ₹15,210')
     expect(c.quote).toBe('₹196.95')
     expect(c.change).toBe('+0.10% today')
     expect(c.changeUp).toBe(true)
     expect(c.live).toBe(true)
-    expect(c.sparkLabel).toMatch(/simulated market data/)
+    expect(c.sparkLabel).toBe('WIPRO today')
+    // Plain labels: never a live or real claim, and no demo/simulated wording.
+    for (const x of [c.pnlLabel, c.sparkLabel, c.detail, c.change]) expect(x).not.toMatch(/live|real|demo|simulated/i)
     expect(c.spark.split(' ')).toHaveLength(3)
   })
 
@@ -37,10 +39,10 @@ describe('demo strategy cards', () => {
     expect(sparkPoints([1, 2])).toBe('0.0,36.0 120.0,4.0')
   })
 
-  it('the summary adds the backtests up, labelled simulated', () => {
+  it('the summary adds the backtests up, with plain labels', () => {
     const a: DemoStatsAnswer = { at: 0, sessions: 10, strategies: [stat(), stat({ trades: 9, winRate: 5 / 9, netPnl: 7287.64 }), stat({ trades: 0, winRate: 0, netPnl: 0 })] }
     const s = demoSummary(a)
     expect(s.map(x => x.value)).toEqual(['−₹6,818', '29', '41%', '1 of 3'])
-    expect(s.slice(0, 3).every(x => /simulated/.test(x.label))).toBe(true)
+    expect(s.every(x => !/live|real|demo|simulated/i.test(x.label))).toBe(true)
   })
 })

@@ -971,9 +971,19 @@ export function useApp(propsIn: Partial<AppProps> = {}, serverLedger: { entries:
   const importDemoStrategies = useCallback((list: unknown[]) => {
     setRaw(s => {
       if (!s.owner) return s
-      const have = new Set(s.strategies.map(x => x.id))
-      const add = list.map(v => parseStrategy(v)).filter((x): x is Strategy => x !== null && !have.has(x.id))
-      return add.length ? { ...s, strategies: [...s.strategies, ...add] } : s
+      const parsed = list.map(v => parseStrategy(v)).filter((x): x is Strategy => x !== null)
+      const byId = new Map(parsed.map(x => [x.id, x]))
+      // Samples imported earlier under their old "DEMO · …" name take the current name (a name the user chose is kept).
+      let renamed = false
+      const strategies = s.strategies.map(x => {
+        const v = byId.get(x.id)
+        if (!v || !x.name.startsWith('DEMO · ') || x.name === v.name) return x
+        renamed = true
+        return { ...x, name: v.name }
+      })
+      const have = new Set(strategies.map(x => x.id))
+      const add = parsed.filter(x => !have.has(x.id))
+      return add.length || renamed ? { ...s, strategies: [...strategies, ...add] } : s
     })
   }, [])
 

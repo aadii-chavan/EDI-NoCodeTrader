@@ -49,13 +49,13 @@ controls: market time, replay speed and the demo's kill switch (Esc closes
 them). The real Dhan integration (`apps/server/src/dhan`) is still in the
 repo, behind the switch.
 
-The Strategies page offers nine sample strategies, all named `DEMO · …`. Each
+The Strategies page offers nine sample strategies (ids `demo-…`). Each
 card shows a backtest of that strategy over the last 10 sessions of the
 simulated data: P&L, trades, win rate and max drawdown, from core's own paper
 engine with ₹5,00,000 of paper capital and ₹2,000 risked per trade. It also
 shows the stock's price, its change today and a sparkline of today's session
 on the replay clock, refreshed every 3 s. These are computed figures on
-seeded data, and every label says "simulated". Some samples win, some lose,
+seeded data; the card labels are plain and never claim live or real. Some samples win, some lose,
 and one has no signal in the window.
 
 ```bash
