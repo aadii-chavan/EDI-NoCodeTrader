@@ -14,7 +14,7 @@ import { immediateBuySpec } from '../live/spec'
 import type { LiveRun } from '../live/types'
 import { parseDemoDate } from './clock'
 import { mountDemoRoutes } from './routes'
-import { DemoRuntime } from './runtime'
+import { DemoRuntime, cleanUiOn, demoSettings } from './runtime'
 import { BOLLINGER_VOLUME } from './strategies'
 
 const DAY = parseDemoDate('2026-12-01')
@@ -181,6 +181,29 @@ describe('demo runtime: a full simulated run through the live runner', () => {
   })
 })
 
+describe('DEMO_CLEAN_UI', () => {
+  it('is off unless true/1/yes/on, reaches GET /mode as demo.cleanUi, and changes nothing else', async () => {
+    expect(cleanUiOn({})).toBe(false)
+    expect(cleanUiOn({ DEMO_CLEAN_UI: 'false' })).toBe(false)
+    expect(cleanUiOn({ DEMO_CLEAN_UI: 'TRUE' })).toBe(true)
+    expect(cleanUiOn({ DEMO_CLEAN_UI: '1' })).toBe(true)
+    expect(demoSettings({ DEMO_CLEAN_UI: 'true' }, dir).cleanUi).toBe(true)
+    const rt = await DemoRuntime.create({
+      settings: { ...demoSettings({ DEMO_CLEAN_UI: 'true' }, dir) }, log: m => void logs.push(m), clockMode: 'manual', env: {},
+    })
+    const config = loadConfig({ DEMO_MODE: 'true', DEMO_CLEAN_UI: 'true', DEMO_DIR: dir })
+    const app = createApp({
+      config, apiToken: 't0ken', market: rt.market, runs: rt.runs, orders: rt.orders, live: rt.live, account: rt.account,
+      store: rt.runStore, now: () => rt.clock.now(), demo: () => rt.info(), equities: async () => rt.equities(),
+    })
+    const mode = await (await app.request('/mode', { headers: { 'x-api-token': 't0ken' } })).json() as { label: string; orders: { target: string }; demo: { cleanUi: boolean } }
+    expect(mode.demo.cleanUi).toBe(true)
+    expect(mode.label).toBe('SIMULATED')
+    expect(mode.orders.target).toBe('demo')
+    rt.stop()
+  })
+})
+
 describe('demo API', () => {
   it('GET /mode says DEMO / SIMULATED with the demo target; the demo routes work behind the token', async () => {
     const rt = await make()
@@ -195,7 +218,7 @@ describe('demo API', () => {
     expect(mode.label).toBe('SIMULATED')
     expect(mode.orders.target).toBe('demo')
     expect(mode.orders.url).toMatch(/^sim:\/\//)
-    expect(mode.demo).toMatchObject({ on: true, seed: 'nct-demo-1' })
+    expect(mode.demo).toMatchObject({ on: true, seed: 'nct-demo-1', cleanUi: false })
     expect((await app.request('/demo/state')).status).toBe(401)
 
     const acct = await (await get('/account/funds')).json() as { source: string; data: { availableBalance: number } }

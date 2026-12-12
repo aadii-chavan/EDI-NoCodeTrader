@@ -32,7 +32,9 @@ describe('DEMO_MODE fail-closed', () => {
 
   it('can never reach LIVE or LIVE DATA, even with live credentials and DHAN_ENV=live', () => {
     for (const dry of ['true', 'false', undefined]) {
-      const c = loadConfig({ ...LIVE_ENV, DRY_RUN: dry, DEMO_MODE: 'true' })
+      // DEMO_CLEAN_UI is UI-only: on or off, the server fails closed the same way.
+      for (const clean of ['true', 'false', undefined]) {
+      const c = loadConfig({ ...LIVE_ENV, DRY_RUN: dry, DEMO_MODE: 'true', DEMO_CLEAN_UI: clean })
       expect(c.demo).toBe(true)
       expect(modeLabel(c)).toBe('SIMULATED')
       expect(c.credentials).toBeNull()
@@ -42,7 +44,13 @@ describe('DEMO_MODE fail-closed', () => {
       expect(runLabel(realSendAllowed(c, 'PLACE_REAL_ORDER').target, 'REAL')).toBe('SIMULATED')
       expect(runLabel(realSendAllowed(c, null).target, 'DRY')).toBe('SIMULATED')
       expect(c.warnings.join(' ')).toMatch(/DHAN_ENV=live was ignored/)
+      }
     }
+  })
+
+  it('DEMO_CLEAN_UI never turns DEMO_MODE on or off: without DEMO_MODE the server is the normal one', () => {
+    expect(loadConfig({ DEMO_CLEAN_UI: 'true' }).demo).toBe(false)
+    expect(loadConfig({ DEMO_MODE: 'true', DEMO_CLEAN_UI: 'false' }).demo).toBe(true)
   })
 
   it('does not read any DHAN_* variable', () => {

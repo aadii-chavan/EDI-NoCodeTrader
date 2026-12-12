@@ -26,4 +26,12 @@ describe('demo scripts: environment and flags', () => {
     expect(parseDemoFlags(['--date', '1 Dec']).ok).toBe(false)
     expect(parseDemoFlags(['--live']).ok).toBe(false)
   })
+
+  it('--clean sets DEMO_CLEAN_UI for the server; off by default; DEMO_MODE stays forced on', () => {
+    expect(parseDemoFlags(['--clean'])).toMatchObject({ ok: true, flags: { clean: true } })
+    expect(parseDemoFlags([])).toMatchObject({ ok: true, flags: { clean: false } })
+    const env = demoServerEnv({ DEMO_MODE: 'false', DHAN_ACCESS_TOKEN: 'x' }, {}, { DEMO_CLEAN_UI: 'true' })
+    expect(env).toMatchObject({ DEMO_MODE: 'true', DEMO_CLEAN_UI: 'true' })
+    expect(env.DHAN_ACCESS_TOKEN).toBeUndefined()
+  })
 })

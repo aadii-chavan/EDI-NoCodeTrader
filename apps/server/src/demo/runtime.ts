@@ -44,7 +44,15 @@ export const DEFAULT_DEMO_DATE = '2026-12-01'
 export const DEMO_STATE = ['live-runs', 'orders', 'runs', 'broker.json', 'ledger.json', 'clock.json', 'strategies.json', 'KILL'] as const
 export const DEFAULT_DEMO_SPEED = 60
 
-export type DemoSettings = { seed: string; date: string; speed: number; dir: string }
+/**
+ * cleanUi (DEMO_CLEAN_UI): the web app hides the demo banner and the floating
+ * badge for recording. UI only: DEMO_MODE, the fail-closed rule and the
+ * small "simulated" labels are unchanged.
+ */
+export type DemoSettings = { seed: string; date: string; speed: number; dir: string; cleanUi?: boolean }
+
+/** DEMO_CLEAN_UI: off unless set to true, 1, yes or on (any case). */
+export const cleanUiOn = (env: Record<string, string | undefined>): boolean => /^(true|1|yes|on)$/i.test(env.DEMO_CLEAN_UI?.trim() ?? '')
 
 type Env = Record<string, string | undefined>
 
@@ -53,7 +61,7 @@ export function demoSettings(env: Env, dir: string): DemoSettings {
   if (!Number.isFinite(speed) || speed <= 0) throw new Error(`DEMO_SPEED must be a positive number, got "${env.DEMO_SPEED}".`)
   const date = env.DEMO_DATE?.trim() || DEFAULT_DEMO_DATE
   parseDemoDate(date)
-  return { seed: env.DEMO_SEED?.trim() || DEFAULT_SEED, date, speed, dir }
+  return { seed: env.DEMO_SEED?.trim() || DEFAULT_SEED, date, speed, dir, cleanUi: cleanUiOn(env) }
 }
 
 /** Everything one demo "world" holds; rebuilt on reset. */
@@ -255,7 +263,7 @@ export class DemoRuntime {
   info(): Record<string, unknown> {
     const c = this.w.clock.snapshot()
     return {
-      on: true, seed: this.settings.seed, date: this.settings.date, clock: { ...c, dateKey: istParts(c.now).dateKey },
+      on: true, cleanUi: this.settings.cleanUi === true, seed: this.settings.seed, date: this.settings.date, clock: { ...c, dateKey: istParts(c.now).dateKey },
       killSwitch: this.killSwitchOn(), broker: 'SimulatedBroker (in-process, no network)', marketData: 'SimulatedMarketData (seeded, offline)',
       symbols: this.w.market.instruments.map(i => ({ symbol: i.symbol, listed: i.listed })),
     }

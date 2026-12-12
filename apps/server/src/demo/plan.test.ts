@@ -132,8 +132,10 @@ describe('droplet scripts', () => {
     const pkg = JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', '..', '..', 'package.json'), 'utf8')) as { scripts: Record<string, string> }
     expect(pkg.scripts.demo).toBe('node --import tsx apps/server/scripts/demo-local.ts')
     expect(pkg.scripts['demo:local']).toBe(pkg.scripts.demo)
+    // The clean recording mode is the same script with --clean (DEMO_CLEAN_UI=true); demo:local itself is unchanged.
+    expect(pkg.scripts['demo:local:clean']).toBe(`${pkg.scripts['demo:local']} --clean`)
     expect(pkg.scripts['demo:droplet']).toBe('node --import tsx apps/server/scripts/demo.ts')
-    for (const k of ['demo', 'demo:local', 'demo:showcase', 'demo:kill', 'demo:droplet']) expect(pkg.scripts[k]).not.toMatch(/env-file/)
+    for (const k of ['demo', 'demo:local', 'demo:local:clean', 'demo:showcase', 'demo:kill', 'demo:droplet']) expect(pkg.scripts[k]).not.toMatch(/env-file/)
     // The local demo scripts never reach for ssh, rsync or a tunnel.
     for (const f of ['demo-local.ts', 'demo-showcase.ts', 'demo-kill.ts', 'demoKit.ts']) {
       const src = readFileSync(path.join(import.meta.dirname, '..', '..', 'scripts', f), 'utf8')

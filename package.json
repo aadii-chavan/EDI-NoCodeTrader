@@ -16,6 +16,7 @@
     "smoke": "npm run smoke -w apps/server",
     "demo": "node --import tsx apps/server/scripts/demo-local.ts",
     "demo:local": "node --import tsx apps/server/scripts/demo-local.ts",
+    "demo:local:clean": "node --import tsx apps/server/scripts/demo-local.ts --clean",
     "demo:showcase": "node --import tsx apps/server/scripts/demo-showcase.ts",
     "demo:kill": "node --import tsx apps/server/scripts/demo-kill.ts",
     "demo:droplet": "node --import tsx apps/server/scripts/demo.ts"

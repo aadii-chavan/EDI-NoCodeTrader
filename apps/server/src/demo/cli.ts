@@ -37,15 +37,15 @@ export function demoServerEnv(parent: Record<string, string | undefined>, file: 
   return env
 }
 
-export type DemoFlags = { reset: boolean; help: boolean; speed?: number; seed?: string; date?: string; noWeb: boolean }
+export type DemoFlags = { reset: boolean; help: boolean; speed?: number; seed?: string; date?: string; noWeb: boolean; clean: boolean }
 
 /**
- * --reset, --speed N, --seed S, --date YYYY-MM-DD, --no-web, --help. Also
+ * --reset, --speed N, --seed S, --date YYYY-MM-DD, --no-web, --clean (DEMO_CLEAN_UI=true), --help. Also
  * accepts npm's own reading of `npm run x --reset` (npm_config_reset=true),
  * so the flag works with or without the `--` separator.
  */
 export function parseDemoFlags(argv: readonly string[], env: Record<string, string | undefined> = {}): { ok: true; flags: DemoFlags } | { ok: false; message: string } {
-  const flags: DemoFlags = { reset: env.npm_config_reset === 'true', help: false, noWeb: false }
+  const flags: DemoFlags = { reset: env.npm_config_reset === 'true', help: false, noWeb: false, clean: false }
   const npmSpeed = env.npm_config_speed
   if (npmSpeed && npmSpeed !== 'true') flags.speed = Number(npmSpeed)
   if (env.npm_config_seed && env.npm_config_seed !== 'true') flags.seed = env.npm_config_seed
@@ -61,6 +61,7 @@ export function parseDemoFlags(argv: readonly string[], env: Record<string, stri
     try {
       if (a === '--reset') flags.reset = true
       else if (a === '--no-web') flags.noWeb = true
+      else if (a === '--clean') flags.clean = true
       else if (a === '--help' || a === '-h') flags.help = true
       else if (a.startsWith('--speed')) flags.speed = Number(value())
       else if (a.startsWith('--seed')) flags.seed = value()

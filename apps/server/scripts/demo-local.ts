@@ -20,10 +20,13 @@ import { DEMO_STATE } from '../src/demo/runtime'
 import { viteUrl } from '../src/demo/plan'
 import { ROOT, apiClient, apiUrl, demoDir, demoEnv, demoToken, probe, say, startServer, waitHealthy } from './demoKit'
 
-const USAGE = `Usage: npm run demo:local [-- --reset] [--speed N] [--seed S] [--date YYYY-MM-DD] [--no-web]
+const USAGE = `Usage: npm run demo:local [-- --reset] [--speed N] [--seed S] [--date YYYY-MM-DD] [--no-web] [--clean]
+       npm run demo:local:clean   (the same with --clean)
 
 Starts the offline demo (DEMO_MODE=true): the API server and the web app on
-localhost. Settings come from .env.demo; flags override them.`
+localhost. Settings come from .env.demo; flags override them. --clean sets
+DEMO_CLEAN_UI=true: the web app hides the demo banner and floating badge for
+recording (press D for the replay controls); DEMO_MODE is enforced as before.`
 
 let server: ChildProcess | null = null
 let web: ChildProcess | null = null
@@ -48,6 +51,7 @@ async function main() {
   if (f.speed !== undefined) overrides.DEMO_SPEED = String(f.speed)
   if (f.seed !== undefined) overrides.DEMO_SEED = f.seed
   if (f.date !== undefined) overrides.DEMO_DATE = f.date
+  if (f.clean) overrides.DEMO_CLEAN_UI = 'true'
   const base0 = demoEnv(overrides)
   const dir = demoDir(base0)
   const token = demoToken(dir)
@@ -75,7 +79,7 @@ async function main() {
     stop(code ?? 1)
   })
   await waitHealthy(base, server)
-  const mode = await apiClient(base, token)<{ label: string; demo: { seed: string; date: string; clock: { speed: number } } }>('GET', '/mode')
+  const mode = await apiClient(base, token)<{ label: string; demo: { seed: string; date: string; cleanUi: boolean; clock: { speed: number } } }>('GET', '/mode')
   if (mode.body.label !== 'SIMULATED') {
     say(`The server reports ${mode.body.label}, not SIMULATED: stopping (fail closed).`)
     stop(1)
@@ -104,6 +108,7 @@ async function main() {
         say('┌──────────────────────────────────────────────────────────────')
         say(`│  DEMO / SIMULATED is ready:  ${url}`)
         say('│  Offline: simulated market data and a simulated broker.')
+        if (mode.body.demo.cleanUi) say('│  Clean UI (DEMO_CLEAN_UI): banner hidden; press D for speed / kill switch.')
         say('│  Run the scripted showcase in another terminal:  npm run demo:showcase')
         say('└──────────────────────────────────────────────────────────────')
         say('Ctrl+C stops the web app and the demo server.')
