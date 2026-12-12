@@ -3,7 +3,8 @@
  * rows, and whether a live run would be DRY or REAL. Pure, so it is tested
  * without a browser.
  */
-import type { ApiResult, ModeInfo, ModeLabel } from './api'
+import { istParts } from '@nct/core'
+import type { ApiResult, DemoInfo, ModeInfo, ModeLabel } from './api'
 
 export type ServerStatus =
   | { state: 'checking' }
@@ -13,6 +14,26 @@ export type ServerStatus =
   | { state: 'unauthorized'; message: string; checkedAt: number }
 
 export const OFFLINE_BADGE = 'SIMULATED (server offline)'
+/** The badge of a DEMO_MODE server: offline demo, simulated broker and market data. */
+export const DEMO_BADGE = 'DEMO · SIMULATED'
+
+/** The demo settings when the server is a DEMO_MODE server, else null. */
+export const demoOf = (s: ServerStatus): DemoInfo | null => (s.state === 'online' && s.mode.demo?.on ? s.mode.demo : null)
+
+/**
+ * The server's clock: in DEMO_MODE the replayed market time (extrapolated
+ * from the last GET /mode at the replay speed), else the wall clock.
+ */
+export function serverNow(s: ServerStatus, wall: number): number {
+  const d = demoOf(s)
+  if (!d || s.state !== 'online') return wall
+  return d.clock.paused ? d.clock.now : d.clock.now + Math.max(0, wall - s.checkedAt) * d.clock.speed
+}
+
+const hhmm = (t: number) => {
+  const m = Math.floor(istParts(t).minutes)
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+}
 
 export type Badge = {
   /** SIMULATED, LIVE DATA, LIVE, or SIMULATED (server offline). */
@@ -41,6 +62,13 @@ export const liveRunMode = (mode: Pick<ModeInfo, 'dryRun'>): 'REAL' | 'DRY' => (
 export function modeBadge(s: ServerStatus): Badge {
   switch (s.state) {
     case 'online': {
+      const d = demoOf(s)
+      if (d) {
+        return {
+          text: DEMO_BADGE, target: 'SIMULATED BROKER', tone: 'sim',
+          title: `DEMO MODE: offline. Seeded simulated market data (seed ${d.seed}) on a replay clock at ${d.clock.speed}x, and a simulated broker. No broker is connected and no real order can be sent.`,
+        }
+      }
       const text = labelOf(s.mode)
       const target = s.mode.orders?.target ?? s.mode.env
       const sends = realSendsEnabled(s.mode) ? 'real sends on (with the confirm phrase)' : 'dry run: no orders sent'
@@ -62,6 +90,18 @@ export type PanelRow = { label: string; value: string; ok: boolean | null }
 
 /** The read-only server connection panel. */
 export function connectionRows(s: ServerStatus): PanelRow[] {
+  const d = demoOf(s)
+  if (d && s.state === 'online') {
+    return [
+      { label: 'Server', value: 'Reachable · DEMO_MODE (offline)', ok: true },
+      { label: 'Mode', value: DEMO_BADGE, ok: null },
+      { label: 'Order target', value: 'Simulated broker (in-process, no network)', ok: null },
+      { label: 'Real sends', value: 'None possible: orders go to the simulated broker only', ok: true },
+      { label: 'Market data', value: `Seeded simulation · seed ${d.seed} · replay ${d.clock.speed}x${d.clock.paused ? ' (paused)' : ''}`, ok: null },
+      { label: 'Market time', value: `${hhmm(serverNow(s, Date.now()))} IST · ${istParts(serverNow(s, Date.now())).dateKey}`, ok: null },
+      { label: 'Kill switch', value: d.killSwitch ? 'ON: new orders are blocked' : 'Off', ok: !d.killSwitch },
+    ]
+  }
   if (s.state === 'online') {
     const m = s.mode
     return [
@@ -100,6 +140,7 @@ export type Pill = { text: string; tone: 'ok' | 'data' | 'live' | 'offline'; tit
 export function brokerPill(s: ServerStatus): Pill {
   if (s.state === 'online') {
     const m = s.mode
+    if (m.demo?.on) return { text: 'Simulated broker · DEMO', tone: 'ok', title: 'DEMO MODE: orders go to an in-process simulated broker. No real broker is connected.' }
     if (!realSendsEnabled(m)) return { text: 'Dhan · DRY', tone: 'ok', title: `${modeBadge(s).title} Orders are not sent.` }
     if (m.env === 'live') return { text: 'Dhan · LIVE', tone: 'live', title: 'Real sends are enabled to Dhan live (each order needs the confirm phrase).' }
     return { text: 'Dhan · SANDBOX', tone: 'data', title: 'Real sends are enabled to the Dhan sandbox (no real money).' }

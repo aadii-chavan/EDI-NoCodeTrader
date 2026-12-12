@@ -1,6 +1,6 @@
 import { toast } from '../lib/toasts'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
-import { LIVE_IDLE, LIVE_POLL_MS, livePoll, livePollsAgain } from './poll'
+import { LIVE_IDLE, LIVE_POLL_MS, demoFollow, livePoll, livePollsAgain } from './poll'
 import type { LivePoll } from './poll'
 import type { LiveStartPlan } from './liveStart'
 import type { ServerLink } from './useServer'
@@ -108,6 +108,27 @@ export function useLiveRun(server: ServerLink, opts: { onStarted?: (id: string) 
       clearTimeout(t)
     }
   }, [id, again, state, api])
+
+  // DEMO_MODE: follow the newest run on the server, so a run started by demo:showcase shows up here too.
+  const demo = server.demo !== null
+  const current = useRef({ id, createdAt: state.run?.createdAt ?? null })
+  useEffect(() => { current.current = { id, createdAt: state.run?.createdAt ?? null } })
+  useEffect(() => {
+    if (!demo) return
+    let alive = true
+    const look = async () => {
+      const r = await api.demoLiveRuns()
+      if (!alive || !r.ok) return
+      const next = demoFollow(r.data.runs, current.current)
+      if (next) dispatch({ type: 'resume', id: next })
+    }
+    void look()
+    const t = setInterval(() => void look(), 3_000)
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+  }, [demo, api])
 
   const start = useCallback((plan: Extract<LiveStartPlan, { ok: true }>, strategyId: string | null) => {
     dispatch({ type: 'request', busy: 'start' })

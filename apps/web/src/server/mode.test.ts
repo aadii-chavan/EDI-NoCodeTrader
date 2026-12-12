@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ModeInfo } from './api'
-import { OFFLINE_BADGE, STATIC_IP_TEXT, brokerPill, connectionRows, labelOf, liveRunMode, modeBadge, realSendsEnabled, statusFrom } from './mode'
+import { OFFLINE_BADGE, STATIC_IP_TEXT, brokerPill, connectionRows, labelOf, liveRunMode, modeBadge, realSendsEnabled, statusFrom, DEMO_BADGE, demoOf, serverNow } from './mode'
 
 const mode = (env: 'sandbox' | 'live', dryRun: boolean, label?: string): ModeInfo => ({
   env, dryRun, label: (label ?? (env === 'sandbox' ? 'SIMULATED' : dryRun ? 'LIVE DATA' : 'LIVE')) as ModeInfo['label'],
@@ -81,5 +81,35 @@ describe('top-bar broker pill', () => {
       const ip = rows.find(r => r.label === 'Static IP')!
       expect(ip).toEqual({ label: 'Static IP', value: 'Set in Dhan; verified at the first live order', ok: null })
     }
+  })
+})
+
+describe('DEMO_MODE server: the mode is shown honestly', () => {
+  const demoMode: ModeInfo = {
+    env: 'sandbox', dryRun: false, label: 'SIMULATED',
+    orders: { target: 'demo', url: 'sim://simulated-broker (in-process, no network)', credentials: 'none', realSends: 'to the simulated broker only' },
+    demo: {
+      on: true, seed: 'nct-demo-1', date: '2026-12-01', killSwitch: false, broker: 'SimulatedBroker', marketData: 'SimulatedMarketData', symbols: [],
+      clock: { now: Date.parse('2026-12-01T10:00:00+05:30'), speed: 60, paused: false, dateKey: '2026-12-01', startDay: 0, mode: 'realtime' },
+    },
+  }
+  const s = { state: 'online' as const, mode: demoMode, checkedAt: 1_000_000 }
+
+  it('badges DEMO · SIMULATED with the simulated broker as the target, never a Dhan target or LIVE', () => {
+    const b = modeBadge(s)
+    expect(b.text).toBe(DEMO_BADGE)
+    expect(b.target).toBe('SIMULATED BROKER')
+    expect(b.tone).toBe('sim')
+    expect(b.title).toMatch(/No broker is connected/)
+    expect(brokerPill(s).text).toBe('Simulated broker · DEMO')
+    const rows = connectionRows(s)
+    expect(rows.map(r => r.value).join(' ')).not.toMatch(/Dhan|LIVE|static IP/i)
+    expect(rows.find(r => r.label === 'Mode')?.value).toBe(DEMO_BADGE)
+  })
+
+  it('uses the replay clock: market time moves at the replay speed since the last /mode', () => {
+    expect(demoOf(s)?.seed).toBe('nct-demo-1')
+    expect(serverNow(s, 1_000_000 + 1_000) - demoMode.demo!.clock.now).toBe(60_000)
+    expect(serverNow({ ...s, mode: { ...demoMode, demo: undefined } }, 5)).toBe(5)
   })
 })

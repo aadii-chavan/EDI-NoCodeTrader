@@ -166,6 +166,8 @@ export function LiveRunStart({ server, live, spec, strategyId }: {
   const blocked = liveBlocked(live.state)
   const canStart = plan.ok && !blocked && !s.busy
   const exits = exitsText(spec)
+  // DEMO_MODE: the same confirm step as the product, but the order goes to the in-process simulated broker.
+  const demo = mode.demo?.on === true
 
   const start = () => {
     if (!plan.ok) return
@@ -184,7 +186,7 @@ export function LiveRunStart({ server, live, spec, strategyId }: {
             border: `1px solid ${planned === 'REAL' ? '#c78d80' : C.line4}`,
           }}
         >
-          {planned === 'REAL' ? `REAL ORDERS → ${mode.orders.target.toUpperCase()}` : 'DRY · nothing is sent'}
+          {demo ? (planned === 'REAL' ? 'DEMO · ORDERS → SIMULATED BROKER' : 'DEMO · DRY · nothing is sent') : planned === 'REAL' ? `REAL ORDERS → ${mode.orders.target.toUpperCase()}` : 'DRY · nothing is sent'}
         </span>
       </div>
 
@@ -220,7 +222,9 @@ export function LiveRunStart({ server, live, spec, strategyId }: {
       {!blocked && planned === 'REAL' && (
         <label style={{ display: 'block', marginBottom: 14 }}>
           <span style={{ ...note, display: 'block', color: '#8d3120', fontWeight: 700 }}>
-            Real sends are enabled. Type {CONFIRM_PHRASE} to send a real order to {mode.orders.target.toUpperCase()}.
+            {demo
+              ? <>Demo: the same confirm step as the product. Type {CONFIRM_PHRASE} to send the order to the simulated broker (no real broker is connected).</>
+              : <>Real sends are enabled. Type {CONFIRM_PHRASE} to send a real order to {mode.orders.target.toUpperCase()}.</>}
           </span>
           <input
             value={typed}
@@ -239,7 +243,7 @@ export function LiveRunStart({ server, live, spec, strategyId }: {
 
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
         <PrimaryBtn onClick={start} disabled={!canStart}>
-          {s.busy === 'start' ? 'Starting…' : planned === 'REAL' ? 'Start live run (real orders)' : 'Start live run (DRY)'}
+          {s.busy === 'start' ? 'Starting…' : demo ? (planned === 'REAL' ? 'Start demo run (simulated broker)' : 'Start demo run (DRY)') : planned === 'REAL' ? 'Start live run (real orders)' : 'Start live run (DRY)'}
         </PrimaryBtn>
         {blocked && <span style={note}>A live run is already tracked (shown above). One live run at a time.</span>}
         {!blocked && !plan.ok && <span style={{ ...note, color: planned === 'REAL' ? '#8d3120' : NEG }}>{plan.reason}</span>}
@@ -251,7 +255,7 @@ export function LiveRunStart({ server, live, spec, strategyId }: {
 function RunView({ run }: { run: LiveRun }) {
   const cells: [string, string][] = [
     ['Stage', STAGE_TEXT[run.status] ?? run.status],
-    ['Mode', `${run.mode === 'DRY' ? 'DRY (simulated fills)' : 'REAL'} · ${run.label} · ${run.target.toUpperCase()}`],
+    ['Mode', run.target === 'demo' ? `DEMO · ${run.mode === 'DRY' ? 'DRY (simulated fills)' : 'orders to the simulated broker'} · ${run.label}` : `${run.mode === 'DRY' ? 'DRY (simulated fills)' : 'REAL'} · ${run.label} · ${run.target.toUpperCase()}`],
     ['Position', `${shares(run.position.qty)} of ${run.symbol}`],
     ['Fill price', px(run.position.entryPrice ?? run.entry?.fillPrice)],
     ['Target', px(run.targetPrice)],

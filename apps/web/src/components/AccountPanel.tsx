@@ -29,7 +29,7 @@ const TONE: Record<Tone, { bg: string; color: string }> = {
 export function AccountPanel({ server }: { server: ServerLink }) {
   const { slots, refresh } = useAccount(server)
   if (server.status.state !== 'online') {
-    return <div style={note}>{server.status.state === 'offline' ? 'The server is offline, so your Dhan account can\'t be shown.' : 'Checking the server…'}</div>
+    return <div style={note}>{server.status.state === 'offline' ? 'The server is offline, so the broker account can\'t be shown.' : 'Checking the server…'}</div>
   }
   const open = slots.positions.answer?.data.filter(p => p.open) ?? []
   return (

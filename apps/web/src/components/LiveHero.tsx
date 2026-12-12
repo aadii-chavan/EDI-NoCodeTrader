@@ -22,7 +22,7 @@ export function LiveHeroHead({ run }: { run: LiveRun }) {
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 14px' }}>
       <span style={{ font: TYPE.h2, letterSpacing: '-.02em' }}>{run.symbol}</span>
       <StatusChip kind={liveChip(run.status)} />
-      <StatusChip kind={run.mode === 'DRY' ? 'DRY' : run.label} title={`Orders → ${run.target.toUpperCase()}`} />
+      <StatusChip kind={run.mode === 'DRY' ? 'DRY' : run.label} title={run.target === 'demo' ? 'DEMO: orders → the simulated broker' : `Orders → ${run.target.toUpperCase()}`} />
     </div>
   )
 }

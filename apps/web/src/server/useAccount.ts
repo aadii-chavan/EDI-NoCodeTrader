@@ -20,9 +20,11 @@ export function useAccount(server: ServerLink): { slots: AccountSlots; refresh: 
       trades: nextSlot(s.trades, trades), positions: nextSlot(s.positions, positions),
     }))
   }, [server.api])
+  const demo = server.demo !== null
   useEffect(() => {
     if (!online) return
-    return startVisiblePoller(load, ACCOUNT_REFRESH_MS)
-  }, [online, load])
+    // DEMO_MODE: refresh faster so order statuses and position P&L move with the replay.
+    return startVisiblePoller(load, demo ? 2_500 : ACCOUNT_REFRESH_MS)
+  }, [online, load, demo])
   return { slots, refresh: () => void load() }
 }

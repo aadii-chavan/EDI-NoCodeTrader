@@ -6,10 +6,10 @@ import {
   pickCompare, pickComparator, pickLeft, pickLine, pickRight, pickTimeframe, setNumber, setSymbol,
   canActivate, canGoLive, canStartPaper, isLocked, transition, createStrategy, defaultSpec,
   displayName, renameStrategy, specHash, strategySentence, updateSpec, errorsOf, validateSpec,
-  warningsOf, EXECUTED_TYPES, ledgerCsv, orderRef,
+  warningsOf, EXECUTED_TYPES, ledgerCsv, orderRef, parseStrategy,
 } from '@nct/core'
 import type {
-  PaperEvent, PaperRun, Comparator, Join, Operand, Timeframe, LifecycleAction, Strategy, LedgerEntry,
+  PaperEvent, PaperRun, Comparator, Join, Operand, Timeframe, LifecycleAction, Strategy, LedgerEntry, ChainStatus,
   LedgerType,
 } from '@nct/core'
 import { istClock, istDate, shareGrammar } from '../lib/uiFormat'
@@ -279,7 +279,14 @@ function urlWithHash(hash: string): string {
   return window.location.pathname + (search ? `?${search}` : '') + hash
 }
 
-export function useApp(propsIn: Partial<AppProps> = {}) {
+/** No server ledger (a real server, or none). */
+const NO_LEDGER: { entries: LedgerEntry[]; status: ChainStatus | null } = { entries: [], status: null }
+
+/**
+ * `serverLedger`: DEMO_MODE only, the server's ledger of live-run decisions
+ * (already re-verified by this browser); its rows join the audit log, marked DEMO.
+ */
+export function useApp(propsIn: Partial<AppProps> = {}, serverLedger: { entries: LedgerEntry[]; status: ChainStatus | null } = NO_LEDGER) {
   const props = { ...DEFAULT_PROPS, ...propsIn }
   // The zero-data variant (?empty=1) starts empty and never reads or writes the store.
   const empty = props.emptyState === true
@@ -713,8 +720,10 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     key: string; at: number; ts: string; day: string; sym: string; signal: string
     decision: Decision; qty: string; tag: string; order: string; rationale: string
     mode: 'paper' | 'live'; strategy: string; seq: number; hash: string; entry: LedgerEntry
+    /** 'server': from the DEMO_MODE server's ledger (runs against the simulated broker). */
+    source: 'browser' | 'server'
   }
-  const auditAll: AuditRow[] = useMemo(() => ledger.ledger.entries.map(e => {
+  const toRow = (source: AuditRow['source']) => (e: LedgerEntry): AuditRow => {
     const cut = e.reason.indexOf('. ')
     const decision = decisionOf(e.type)
     const isExit = e.type === 'exit' || e.type === 'manual_exit' || e.type === 'gap_exit'
@@ -735,8 +744,14 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       seq: e.seq,
       hash: e.hash,
       entry: e,
+      source,
     }
-  }).reverse(), [ledger.ledger.entries])
+  }
+  const auditAll: AuditRow[] = useMemo(() => [
+    ...ledger.ledger.entries.map(toRow('browser')),
+    ...serverLedger.entries.map(e => ({ ...toRow('server')(e), key: `s${e.seq}` })),
+    // Newest first; the two chains interleave by time.
+  ].sort((a, b) => b.at - a.at || b.seq - a.seq), [ledger.ledger.entries, serverLedger.entries])
   const f = S.filters
   const filtered = auditAll.filter(
     r =>
@@ -762,7 +777,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     toggle: () => set(s => ({ openRow: s.openRow === r.key ? null : r.key })),
     meta: [
       { k: 'Seq', v: `#${r.seq}` },
-      { k: 'Mode', v: r.mode === 'paper' ? 'Paper run' : 'Live (simulated fills)' },
+      { k: 'Mode', v: r.source === 'server' ? `DEMO run on the simulated broker (${r.mode === 'live' ? 'orders sent to it' : 'dry run'})` : r.mode === 'paper' ? 'Paper run' : 'Live (simulated fills)' },
+      { k: 'Ledger', v: r.source === 'server' ? 'Server ledger (DEMO_MODE), chain re-verified in this browser' : 'This browser\'s ledger' },
       { k: 'Strategy', v: r.strategy },
       { k: 'Decision', v: r.decision },
       { k: 'Order ref (simulated)', v: r.order || 'none — no order' },
@@ -777,6 +793,13 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
       : ledger.status.state === 'broken'
         ? `Ledger integrity: broken at #${ledger.status.at}`
         : 'Ledger integrity: unchained (this browser has no SHA-256), so tampering can\'t be detected'
+  const serverIntegrity = serverLedger.status === null
+    ? null
+    : serverLedger.status.state === 'verified'
+      ? `Server ledger (DEMO): verified, ${serverLedger.entries.length} entries`
+      : serverLedger.status.state === 'broken'
+        ? `Server ledger (DEMO): broken at #${serverLedger.status.at}`
+        : 'Server ledger (DEMO): unchained'
   const storageError = saveFailed || ledger.saveFailed
     ? 'This browser refused to save your latest changes (storage may be full or blocked). They are kept only until you close the tab.'
     : ''
@@ -940,8 +963,22 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     { label: 'Two-factor authentication', value: 'Not checked (no broker API yet)' },
   ]
 
+  /**
+   * DEMO_MODE: adds the demo's sample strategies (GET /demo/strategies) to
+   * the signed-in user's list, once each (by id). They arrive as ordinary
+   * drafts, shape-checked like anything loaded from storage.
+   */
+  const importDemoStrategies = useCallback((list: unknown[]) => {
+    setRaw(s => {
+      if (!s.owner) return s
+      const have = new Set(s.strategies.map(x => x.id))
+      const add = list.map(v => parseStrategy(v)).filter((x): x is Strategy => x !== null && !have.has(x.id))
+      return add.length ? { ...s, strategies: [...s.strategies, ...add] } : s
+    })
+  }, [])
+
   return {
-    props, state: S, set, touch,
+    props, state: S, set, touch, importDemoStrategies,
 
     /* nav + chrome */
     navItems: ([
@@ -1374,8 +1411,8 @@ export function useApp(propsIn: Partial<AppProps> = {}) {
     hasRows: rows.length > 0,
     cols: ['Timestamp', 'Mode', 'Symbol', 'Event', 'Decision', 'Qty', 'Checks', 'Order ref (simulated)']
       .map(l => ({ label: l, num: l === 'Qty' })),
-    integrity,
-    integrityBroken: ledger.status?.state === 'broken',
+    integrity: serverIntegrity ? `${integrity} · ${serverIntegrity}` : integrity,
+    integrityBroken: ledger.status?.state === 'broken' || serverLedger.status?.state === 'broken',
     ledgerRecovered: ledger.ledger.recovered === true,
     storageError,
     rows,

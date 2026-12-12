@@ -8,12 +8,24 @@
  * proxy's 502 server_offline, a timeout, and a non-JSON answer (a static
  * build with no proxy), so callers can fall back to simulated data.
  */
-import type { PaperReport, StrategySpec } from '@nct/core'
+import type { ChainStatus, LedgerEntry, PaperReport, Strategy, StrategySpec } from '@nct/core'
 
 /* ── response shapes (mirroring apps/server/src/api/app.ts) ── */
 
 export type ModeLabel = 'SIMULATED' | 'LIVE DATA' | 'LIVE'
-export type OrderTarget = 'sandbox' | 'live'
+export type OrderTarget = 'sandbox' | 'live' | 'demo'
+
+/** DEMO_MODE (apps/server/src/demo): the offline demo's replay clock and settings. */
+export type DemoInfo = {
+  on: true
+  seed: string
+  date: string
+  clock: { now: number; speed: number; paused: boolean; dateKey: string; startDay: number; mode: string }
+  killSwitch: boolean
+  broker: string
+  marketData: string
+  symbols: { symbol: string; listed: boolean }[]
+}
 
 export type ModeInfo = {
   env: OrderTarget
@@ -21,7 +33,13 @@ export type ModeInfo = {
   label: ModeLabel
   /** credentials names the env variables (never values); realSends describes the rule in words. */
   orders: { target: OrderTarget; url: string; credentials: string; realSends: string }
+  /** Present only when the server runs with DEMO_MODE=true (offline, simulated broker). */
+  demo?: DemoInfo
 }
+
+/** GET /audit (DEMO_MODE): the server's hash-chained ledger of live-run decisions. */
+export type ServerLedger = { source: string; entries: LedgerEntry[]; status: ChainStatus }
+export type DemoRunRow = { id: string; status: LiveStatus; symbol: string; createdAt: number; updatedAt: number }
 
 export type Quote = { symbol: string; price: number | null; marketOpen: boolean; at?: number }
 
@@ -215,6 +233,12 @@ export function createApi(o: ApiOptions = {}) {
     stopLiveRun: (id: string) => call<LiveRun>('POST', `/live-runs/${seg(id)}/stop`),
     account: <K extends AccountKind>(kind: K) => call<AccountAnswer<K>>('GET', `/account/${kind}`),
     ackLiveRun: (id: string, note?: string) => call<LiveRun>('POST', `/live-runs/${seg(id)}/ack`, note ? { note } : {}),
+    /* DEMO_MODE only (404 elsewhere). */
+    audit: () => call<ServerLedger>('GET', '/audit'),
+    demoLiveRuns: () => call<{ runs: DemoRunRow[] }>('GET', '/demo/live-runs'),
+    demoStrategies: () => call<{ strategies: Strategy[] }>('GET', '/demo/strategies'),
+    demoClock: (o: { speed?: number; paused?: boolean }) => call<DemoInfo>('POST', '/demo/clock', o),
+    demoKill: (on: boolean) => call<{ killSwitch: boolean }>('POST', '/demo/kill', { on }),
   }
 }
 

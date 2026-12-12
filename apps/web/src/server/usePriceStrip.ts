@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { SESSION_MINUTES, STRIP_CLOSED_MS, STRIP_OPEN_MS, stripView } from './priceStrip'
 import type { StripView } from './priceStrip'
 import type { ServerLink } from './useServer'
@@ -14,6 +14,12 @@ export function usePriceStrip(server: ServerLink, symbol: string): { view: Strip
   const [got, setGot] = useState<{ symbol: string; view: StripView } | null>(null)
   const open = got?.symbol === symbol && got.view.open === true
   const [attempt, setAttempt] = useState(0)
+  const demo = server.demo !== null
+  // The server's clock (replay time in DEMO_MODE), read when the answers arrive.
+  const clock = useRef(server.now)
+  useEffect(() => {
+    clock.current = server.now
+  })
   useEffect(() => {
     if (!online || !symbol) return
     let alive = true
@@ -21,13 +27,14 @@ export function usePriceStrip(server: ServerLink, symbol: string): { view: Strip
       const [q, daily, minutes] = await Promise.all([
         server.api.quote(symbol), server.api.bars(symbol, '1d', 2), server.api.bars(symbol, '1m', SESSION_MINUTES),
       ])
-      if (alive) setGot({ symbol, view: stripView(symbol, q, daily, minutes, Date.now()) })
+      if (alive) setGot({ symbol, view: stripView(symbol, q, daily, minutes, clock.current()) })
     }
-    const stop = startVisiblePoller(load, open ? STRIP_OPEN_MS : STRIP_CLOSED_MS)
+    // DEMO_MODE replays fast: tick the strip every 2 s so prices visibly move.
+    const stop = startVisiblePoller(load, demo ? 2_000 : open ? STRIP_OPEN_MS : STRIP_CLOSED_MS)
     return () => {
       alive = false
       stop()
     }
-  }, [online, symbol, open, server.api, attempt])
+  }, [online, symbol, open, server.api, attempt, demo])
   return { view: online && got?.symbol === symbol ? got.view : null, retry: () => setAttempt(a => a + 1) }
 }

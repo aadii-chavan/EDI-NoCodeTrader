@@ -73,7 +73,7 @@ export function Chrome({ app, server }: { app: App; server: ServerLink }) {
         <div style={{ flex: 1 }} />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, position: 'relative' }}>
-          <MarketStatusPill />
+          <MarketStatusPill clock={server.now} demo={server.demo !== null} />
           <BrokerPill status={server.status} />
 
           <HoverBtn

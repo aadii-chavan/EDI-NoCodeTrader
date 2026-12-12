@@ -169,3 +169,16 @@ export const STAGE_TEXT: Record<LiveStatus, string> = {
 export const EXIT_TEXT: Record<string, string> = {
   target: 'Target reached', stop: 'Stop loss hit', squareoff: '15:10 IST square-off', manual_stop: 'Stopped by you',
 }
+
+/**
+ * DEMO_MODE: which run the Live Monitor should follow, given the server's
+ * runs (newest first): the newest one, when it is newer than the run shown
+ * (runs started by demo:showcase or another tab included). null: keep the
+ * current one.
+ */
+export function demoFollow(runs: readonly { id: string; createdAt: number }[], current: { id: string | null; createdAt: number | null }): string | null {
+  const newest = runs[0]
+  if (!newest || newest.id === current.id) return null
+  if (current.id === null || current.createdAt === null) return newest.id
+  return newest.createdAt > current.createdAt ? newest.id : null
+}

@@ -16,10 +16,16 @@ import type { AppProps } from './state/types'
 import { useServer } from './server/useServer'
 import { useRefPrices } from './server/useRefPrices'
 import { useLiveRun } from './server/useLiveRun'
+import { useServerLedger } from './server/useServerLedger'
+import { DemoBanner } from './components/DemoBanner'
+import { useDemoStrategies } from './server/useDemoStrategies'
 
 export default function App(props: Partial<AppProps> = {}) {
-  const app = useApp(props)
   const server = useServer()
+  // DEMO_MODE only: the server's hash-chained ledger joins the audit log, and the sample strategies are imported.
+  const serverLedger = useServerLedger(server)
+  const app = useApp(props, serverLedger)
+  useDemoStrategies(server, app.state.owner, app.importDemoStrategies)
   useRefPrices(server)
   // The one live-run tracker (one poller), shared by the Builder and the Live Monitor.
   // A live run the server accepted opens the Live Monitor, at the top, where the run is shown.
@@ -32,6 +38,8 @@ export default function App(props: Partial<AppProps> = {}) {
 
   return (
     <div style={{ minHeight: '100vh', background: C.bg, padding: '22px 26px 90px' }}>
+      {/* On every screen in DEMO_MODE: what this is, honestly, plus the replay controls. */}
+      {server.demo && <DemoBanner server={server} />}
       {app.showChrome && <Chrome app={app} server={server} />}
       {app.showChrome && app.storageError && (
         <div style={{ maxWidth: 1180, margin: '0 auto 18px' }}>

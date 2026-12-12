@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ApiFailure, LiveRun, RunInfo } from './api'
 import {
-  liveStoppable,
+  demoFollow, liveStoppable,
   LIVE_IDLE, MAX_POLL_FAILURES, RUN_IDLE, livePoll, livePollsAgain, needsAttention, runPoll, runPollText, runPollsAgain,
 } from './poll'
 import type { LivePoll, RunPoll } from './poll'
@@ -112,5 +112,16 @@ describe('live run polling', () => {
 describe('liveStoppable', () => {
   it('offers Stop while armed, entering or holding only', () => {
     expect((['armed', 'entering', 'holding', 'exiting', 'closed', 'no_signal', 'needs_attention'] as const).filter(liveStoppable)).toEqual(['armed', 'entering', 'holding'])
+  })
+})
+
+describe('demoFollow (DEMO_MODE: the Live Monitor follows the newest server run)', () => {
+  it('follows a newer run, keeps the current one otherwise', () => {
+    const runs = [{ id: 'lr2', createdAt: 200 }, { id: 'lr1', createdAt: 100 }]
+    expect(demoFollow(runs, { id: null, createdAt: null })).toBe('lr2')
+    expect(demoFollow(runs, { id: 'lr1', createdAt: 100 })).toBe('lr2')
+    expect(demoFollow(runs, { id: 'lr2', createdAt: 200 })).toBeNull()
+    expect(demoFollow(runs, { id: 'lr3', createdAt: 300 })).toBeNull()
+    expect(demoFollow([], { id: null, createdAt: null })).toBeNull()
   })
 })

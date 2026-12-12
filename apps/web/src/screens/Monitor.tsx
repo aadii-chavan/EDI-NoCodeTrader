@@ -49,7 +49,7 @@ export function Monitor({ app, server, live }: { app: App; server: ServerLink; l
       </Section>
 
       <Section style={{ boxShadow: undefined }}>
-        <SectionHead title="Your Dhan account" note="read-only" />
+        <SectionHead title={server.demo ? 'Simulated broker account (DEMO)' : 'Your Dhan account'} note={server.demo ? 'offline demo · not a real account' : 'read-only'} />
         <AccountPanel server={server} />
       </Section>
 
