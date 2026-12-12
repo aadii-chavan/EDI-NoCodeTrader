@@ -1,0 +1,10 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`SimulatedMarketData: determinism > pins a fingerprint of the default seed (a change to the generator must be deliberate) 1`] = `
+{
+  "first": 195.7,
+  "last": 196.35,
+  "n": 375,
+  "sum": 294460.7,
+}
+`;
