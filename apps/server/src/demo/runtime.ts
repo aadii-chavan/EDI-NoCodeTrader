@@ -38,6 +38,8 @@ import { ReplayClock, parseDemoDate } from './clock'
 import { LedgeredLiveRunStore, LedgeredOrderStore, ServerLedger } from './ledger'
 import { DEFAULT_SEED, DEMO_TICK, SimulatedMarketData } from './marketData'
 import { DEMO_STRATEGIES } from './strategies'
+import { StrategyStatsService } from './strategyStats'
+import type { StrategyStats } from './strategyStats'
 
 export const DEFAULT_DEMO_DATE = '2026-12-01'
 /** What reset wipes under DEMO_DIR (the api-token file is kept). */
@@ -77,6 +79,7 @@ type World = {
   runs: RunService
   runStore: JsonFileRunStore
   liveStore: LedgeredLiveRunStore
+  stats: StrategyStatsService
 }
 
 export type DemoRuntimeOptions = {
@@ -161,7 +164,7 @@ export class DemoRuntime {
         return { run, report: buildReport(run), window, lastClose: bar ? { symbol: spec.action.symbol, price: bar.c, at: bar.t } : null }
       },
     })
-    return { gen, clock, market, broker, ledger, orders, live, account, runs, runStore, liveStore }
+    return { gen, clock, market, broker, ledger, orders, live, account, runs, runStore, liveStore, stats: new StrategyStatsService(market) }
   }
 
   /** The product's restart rule: runs left in progress become needs_attention; nothing is sent. */
@@ -230,14 +233,21 @@ export class DemoRuntime {
     this.o.log(`[demo] kill switch ${on ? 'ON' : 'off'} (${this.killFile})`)
   }
 
-  /** The sample strategies the showcase created, for the web app to import ([] until then). */
+  /** The sample strategies for the web app to import: the saved set, or all of DEMO_STRATEGIES before any is saved. */
   strategies(): Strategy[] {
     try {
       const v = JSON.parse(readFileSync(this.file('strategies.json'), 'utf8')) as { strategies?: Strategy[] }
-      return Array.isArray(v.strategies) ? v.strategies : []
+      return Array.isArray(v.strategies) ? v.strategies : [...DEMO_STRATEGIES]
     } catch {
-      return []
+      return [...DEMO_STRATEGIES]
     }
+  }
+
+  /** Card figures for the sample strategies: a backtest on the simulated data and today's price path. */
+  strategyStats(): { at: number; sessions: number; strategies: StrategyStats[] } {
+    const now = this.w.clock.now()
+    const list = this.w.stats.all(this.strategies(), now)
+    return { at: now, sessions: list[0]?.backtest.sessions ?? 0, strategies: list }
   }
 
   seedStrategies(): Strategy[] {

@@ -5,7 +5,7 @@
  * API (so everything goes through OrderManager, its guards, the live runner
  * and the audit ledger exactly as clicks in the web app would):
  *
- *   0. Creates the three sample strategies (the web app imports them).
+ *   0. Saves the nine sample strategies (the web app imports them).
  *   1. Full run: the Bollinger strategy, armed -> entry -> holding -> exit
  *      by target or stop, against the simulated broker.
  *   2. A guard blocks an order: an enter-now run on TCS is over the ₹2,000
@@ -103,7 +103,7 @@ async function showcase(api: Api, reset: boolean, speed: number) {
   say(`DEMO / SIMULATED · seed ${state.seed} · ${state.date} · market time ${istClock(state.clock.now)} IST · ${speed}x`)
   await clearRuns(api)
 
-  head('0 · Three sample strategies')
+  head(`0 · ${DEMO_STRATEGIES.length} sample strategies`)
   await api('POST', '/demo/strategies')
   for (const s of DEMO_STRATEGIES) line(`   + ${s.name}`)
   line('   (the web app imports them into Your Strategies)')

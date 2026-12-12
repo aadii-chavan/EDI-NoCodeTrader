@@ -15,7 +15,7 @@ import type { LiveRun } from '../live/types'
 import { parseDemoDate } from './clock'
 import { mountDemoRoutes } from './routes'
 import { DemoRuntime, cleanUiOn, demoSettings } from './runtime'
-import { BOLLINGER_VOLUME } from './strategies'
+import { BOLLINGER_VOLUME, DEMO_STRATEGIES } from './strategies'
 
 const DAY = parseDemoDate('2026-12-01')
 const CONFIRM = 'PLACE_REAL_ORDER'
@@ -232,8 +232,9 @@ describe('demo API', () => {
     await get('/demo/kill', { method: 'POST', body: JSON.stringify({ on: false }) })
     expect(rt.orders.killSwitchActive()).toBeNull()
 
-    expect(((await (await get('/demo/strategies')).json()) as { strategies: unknown[] }).strategies).toEqual([])
-    expect(((await (await get('/demo/strategies', { method: 'POST' })).json()) as { strategies: unknown[] }).strategies).toHaveLength(3)
+    // Every sample is offered at once (nothing to run first); POST saves the same set.
+    expect(((await (await get('/demo/strategies')).json()) as { strategies: unknown[] }).strategies).toHaveLength(DEMO_STRATEGIES.length)
+    expect(((await (await get('/demo/strategies', { method: 'POST' })).json()) as { strategies: unknown[] }).strategies).toHaveLength(DEMO_STRATEGIES.length)
     const audit = await (await get('/audit')).json() as { status: { state: string } }
     expect(audit.status.state).toBe('verified')
   })

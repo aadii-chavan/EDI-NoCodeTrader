@@ -7,8 +7,9 @@
  *   GET  /demo/live-runs      every live run (id, status), newest first
  *   POST /demo/clock          {speed?, paused?, next?: 'session'} (next: skip to 09:14 on the next trading day)
  *   POST /demo/kill           {on: boolean}   the kill-switch file under DEMO_DIR
- *   GET  /demo/strategies     the sample strategies the showcase created ([] before)
+ *   GET  /demo/strategies     the sample strategies (all of them until a set is saved)
  *   POST /demo/strategies     creates them
+ *   GET  /demo/strategy-stats per sample strategy: a backtest on the simulated data, and today's price path
  *   POST /demo/account/funds  {available}     sets the simulated available balance
  *   POST /demo/reset          wipes demo state; same seed, same start
  *
@@ -64,6 +65,7 @@ export function mountDemoRoutes(app: Hono, rt: DemoRuntime): void {
 
   app.get('/demo/strategies', c => c.json({ strategies: rt.strategies() }))
   app.post('/demo/strategies', c => c.json({ strategies: rt.seedStrategies() }, 201))
+  app.get('/demo/strategy-stats', c => c.json(rt.strategyStats()))
 
   app.post('/demo/account/funds', async c => {
     const b = await body(c)
