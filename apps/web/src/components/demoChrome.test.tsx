@@ -39,13 +39,14 @@ const SENTENCE = 'Offline demo: seeded market data (seed nct-demo-1) and a simul
 
 describe('DEMO_MODE (clean UI off): no banner; the badge is the button for the controls', () => {
   for (const flag of [undefined, false]) {
-    it(`cleanUi ${String(flag)}: the badge is a button; no banner sentence anywhere; the controls open from it`, () => {
+    it(`cleanUi ${String(flag)}: the badge is a dot-only button; no banner sentence anywhere; the controls open from it`, () => {
       const s = statusOf(flag)
       const closed = renderToStaticMarkup(<DemoMenu server={linkOf(s)} />).replace(/<!-- -->/g, '')
       expect(closed).toMatch(/^<button/)
       expect(closed).toContain('aria-expanded="false"')
-      expect(closed).toContain('DEMO · SIMULATED')
-      expect(closed).toContain('orders → SIMULATED BROKER')
+      // No visible words, just the dot; the accessible name still describes it.
+      expect(closed.replace(/<[^>]*>/g, '')).toBe('')
+      expect(closed).toContain('Opens the demo controls')
       expect(closed).not.toContain(SENTENCE)
       expect(closed).not.toContain('120x')
       const open = renderToStaticMarkup(<DemoMenu server={linkOf(s)} initiallyOpen />)

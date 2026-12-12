@@ -48,7 +48,7 @@ export function DemoMenu({ server, initiallyOpen = false }: { server: ServerLink
           aria-label="Demo controls (press D or Esc to close)"
           style={{
             position: 'fixed', zIndex: 60, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, maxWidth: 'calc(100vw - 32px)',
-            ...(atBadge ? { left: 16, bottom: 62 } : { top: 12, right: 12 }),
+            ...(atBadge ? { left: 16, bottom: 56 } : { top: 12, right: 12 }),
             padding: '9px 11px', borderRadius: 14, background: C.surface, border: `1px solid ${C.line4}`, boxShadow: shadowSm, color: C.ink,
           }}
         >

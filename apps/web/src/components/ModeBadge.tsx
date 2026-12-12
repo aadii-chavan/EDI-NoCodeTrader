@@ -31,15 +31,20 @@ export function ModeBadge({ status, onClick, expanded }: { status: ServerStatus;
       <span style={{ width: 7, height: 7, borderRadius: '50%', background: t.dot, flex: 'none' }} />
       <span>{b.text}</span>
       {b.target && <span style={{ color: C.muted, fontWeight: 600 }}>· orders → {b.target}</span>}
-      {onClick && <span aria-hidden style={{ color: C.muted, fontWeight: 600, marginLeft: 2 }}>{expanded ? '▾' : '▴'}</span>}
     </>
   )
   if (onClick) {
+    // DEMO_MODE: just the dot, a small round button that opens the controls.
     return (
       <button type="button" onClick={onClick} aria-expanded={expanded === true} aria-controls="demo-controls"
         aria-label={`Mode: ${b.title} Opens the demo controls (replay speed, kill switch); D also opens them.`}
-        title={`${b.title}\nClick (or press D) for replay speed and the kill switch.`} style={{ ...style, cursor: 'pointer' }}>
-        {inner}
+        title="Demo controls (D)"
+        style={{
+          position: 'fixed', left: 16, bottom: 16, zIndex: 40, width: 30, height: 30, padding: 0, borderRadius: '50%',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
+          background: C.surface, border: `1px solid ${expanded ? C.edgeStrong : C.line4}`, boxShadow: shadowSm,
+        }}>
+        <span style={{ width: 9, height: 9, borderRadius: '50%', background: t.dot }} />
       </button>
     )
   }
