@@ -36,6 +36,64 @@ The repo is an npm workspace:
 | `@nct/web` | `apps/web` | The React app; imports the core from `@nct/core` |
 | `@nct/server` | `apps/server` | Skeleton that proves the core runs in Node (`npm run smoke -w apps/server`) |
 
+## Demo mode
+
+An offline demo of the whole product: the same server, order guards, live
+runner, kill switch and audit ledger, against a **simulated broker** and
+**seeded simulated market data** on a replay clock. With `DEMO_MODE=true` the
+server builds no Dhan client, reads no `DHAN_*` variable and makes no broker
+network call. LIVE and LIVE DATA can't be reached: the mode is always
+`SIMULATED`, and every screen shows a **DEMO / SIMULATED** banner. The real
+Dhan integration (`apps/server/src/dhan`) is still in the repo, behind the switch.
+
+```bash
+npm run demo                     # same as demo:local
+npm run demo:local               # API (127.0.0.1:8787) + web (http://127.0.0.1:5173/), DEMO_MODE=true
+npm run demo:local -- --reset    # wipe demo state first, replay from the seed's first day
+npm run demo:showcase            # scripted scenarios against the running demo (or starts its own)
+npm run demo:showcase -- --reset # the same, from a clean state: same seed, same outcomes
+npm run demo:kill -- on|off|status   # the demo's kill switch (a file, like /etc/nct/KILL)
+```
+
+`demo:showcase` creates three sample strategies (RSI 14 < 30 AND price above
+VWAP; EMA 9 crossing above EMA 21; price below the lower Bollinger Band with
+volume above its 20-bar average). It then runs, through the product's own HTTP API:
+
+1. A full run on the replay clock: armed, then entry, holding and an exit by target or stop.
+2. Order guards blocking orders: a TCS order over the ₹2,000 cap, and a limit 15% from the price (10% band).
+3. The simulated broker rejecting an order for insufficient funds, after every guard passed.
+4. The kill switch: the run halts as needs_attention, new runs get 409, a manual SELL gets 422, then acknowledge and close by hand.
+
+It finishes by printing the audit ledger. The ledger is SHA-256 hash-chained,
+written by those real runs, and verified. In the web app, the Audit Log
+re-verifies it in the browser.
+
+Settings (in `.env.demo` at the repo root, or the environment; all optional):
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `DEMO_MODE` | `true` | Forced on by the demo scripts. Any value but empty/`false` turns it on for `apps/server` |
+| `DEMO_SEED` | `nct-demo-1` | Seed of the market data and the broker's latency/fills. Same seed, same bars |
+| `DEMO_DATE` | `2026-12-01` | First replayed trading day (must be a trading day) |
+| `DEMO_SPEED` | `60` | Replay speed: 1, 30, 60, 120 … (also `--speed N`, or the buttons in the demo banner) |
+| `DEMO_DIR` | `apps/server/.cache/demo` | Demo state: orders, runs, simulated account, ledger, clock, `KILL` |
+| `PORT` | `8787` | API port |
+
+Flags: `--reset`, `--seed S`, `--date YYYY-MM-DD`, `--speed N`, `--no-web` (API only).
+The replay clock runs 09:10–15:35 IST per trading day and skips nights,
+weekends and holidays. The 15:00 entry cutoff and 15:10 square-off work on it.
+The simulated broker takes LIMIT orders only. Statuses go PENDING → OPEN →
+TRADED (fills can be partial), CANCELLED (the runner cancels after 60 s) or
+REJECTED (10% band, insufficient funds, market closed). The demo account
+starts with ₹50,000 and a few past orders, all marked `DEMO-SEED`. They are
+generated, not real trades.
+
+Limits: SBIN and ITC have simulated data, but core's instrument list does not
+include them, so strategies and the order guards refuse them. The demo
+traders are WIPRO, TCS, INFY, RELIANCE, HDFC BANK and ICICI BANK. `npm
+run demo:droplet` is the old, legacy SSH and droplet script. It is not part
+of the demo.
+
 ## Entry point
 
 There is no landing page. A signed-out visitor lands straight on **Log in**
